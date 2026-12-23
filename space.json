@@ -1,0 +1,8 @@
+{
+  "description": "RPG de ação isométrico clássico estilo Exiled Kingdoms/Diablo, com assets abertos do Flare (CC-BY-SA 3.0) adaptados ao sertão, baseado em Romance d'A Pedra do Reino, de Ariano Suassuna: Quaderna explora Taperoá e a estrada de Estaca-Zero, examina a Estranha Cavalgada (matinadores, Frei Simão, cavaleiros de couro e jaulas de onças e pavões), luta, pega loot, entra na furna escura, sobe de nível, completa missões dos Folhetos I e II e conta sua versão na Cadeia de Taperoá. Joga deitado na horizontal: em celular em pé o palco gira 90° dentro da tela. HUD como impressão de matriz de xilogravura em papel/madeira clara translúcida (cerca de 75%, chão transparecendo), com veios e sulcos orgânicos, borda preta irregular de carimbo com falha de tinta e ícones pretos bem marcados; retrato do Quaderna no azul royal do sprite; botão ⇄ Lados e Ajustes invertem os grupos principais (poção e cura junto do joystick, habilidades de ataque junto do ataque normal).",
+  "entry": "client/dist/index.html",
+  "name": "Pedra do Reino — RPG de Ação Armorial",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "pedra-do-reino-rpg-narrativo"
+}
