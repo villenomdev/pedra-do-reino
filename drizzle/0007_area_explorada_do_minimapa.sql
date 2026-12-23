@@ -1,0 +1,1 @@
+ALTER TABLE progress ADD COLUMN explored TEXT NOT NULL DEFAULT '[]';
