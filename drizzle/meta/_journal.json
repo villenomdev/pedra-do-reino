@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797814510584,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797814510584,
+      "tag": "0002_progresso_do_jogo",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797815532451,
+      "tag": "0003_romance_visual_passo_historico_preferencias",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797815532451,
+      "tag": "0004_reacao_pendente_da_escolha",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797896004920,
+      "tag": "0005_mundo_aberto_posicao_e_coleta",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797908371367,
+      "tag": "0006_rpg_de_acao_vida_nivel_ouro",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797910146593,
+      "tag": "0007_area_explorada_do_minimapa",
+      "breakpoints": true
+    }
+  ]
+}
