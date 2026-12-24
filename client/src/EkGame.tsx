@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiResponse } from "./api";
 import type { api } from "./api";
-import quadernaNeutro from "./assets/quaderna-neutro.png";
 import brasao from "./assets/brasao.png";
 import flareQuaderna from "./assets/flare-quaderna.webp";
 import flareCangaceiro from "./assets/flare-cangaceiro.webp";
@@ -13,6 +12,15 @@ import flareNpcCantador from "./assets/flare-npc-cantador.webp";
 import flareNpcJuiz from "./assets/flare-npc-juiz.webp";
 import flareGround from "./assets/flare-ground.webp";
 import flareObjects from "./assets/flare-objects.webp";
+import flareHeroAzul from "./assets/flare-hero-azul.webp";
+import flareHeroBurel from "./assets/flare-hero-burel.webp";
+import heroAzulPortrait from "./assets/hero-azul.png";
+import heroBurelPortrait from "./assets/hero-burel.png";
+import cantadorPortrait from "./assets/cantador-neutro.png";
+import fazendeiroPortrait from "./assets/fazendeiro.png";
+import {
+  heroClass, skillFor, type QuadernaStance,
+} from "./hero";
 
 type Progress = ApiResponse<typeof api, "getProgress">["progress"];
 type MeterKey = "fama" | "loucura" | "fe" | "culpa";
@@ -23,13 +31,20 @@ export interface WorldEvent {
   talkedId?: string;
   clearDefeated?: boolean;
   gainItem?: string;
+  quadernaStance?: QuadernaStance;
 }
 
 interface Props {
   progress: Progress;
   objectivePlace: string;
   objectiveTitle: string;
+  // Guardado para quando o indicador da missão ganhar um novo lugar:
+  // por enquanto ele saiu do HUD (os botões o sobrepunham), mas a missão
+  // e o progresso continuam intactos.
   objectiveKicker: string;
+  // A Estranha Cavalgada só está no mundo a partir da cena "A cavalgada
+  // passa" (Folheto II); antes disso a estrada fica sem a tropa.
+  cavalcadeVisible: boolean;
   paused: boolean;
   // Lado do botão principal de se mover (joystick + poção + cura);
   // o ataque e as habilidades de ataque/buff ficam no lado oposto.
@@ -103,7 +118,9 @@ const hash2 = (x: number, y: number) => {
 // burel branco com o estandarte de goles; atrás, os cavaleiros de couro
 // castanho e os carros de jaula com as onças e os pavões. Cada figura pode
 // ser examinada de perto; a descrição segue a lista de aparências, sem
-// inventar roupa para quem a lista não descreve.
+// inventar roupa para quem a lista não descreve. A tropa inteira só entra
+// no mundo na cena "A cavalgada passa" (Folheto II), via cavalcadeVisible;
+// antes disso a estrada fica normal, só com o rastro e a notícia dela.
 // ---------------------------------------------------------------------------
 interface CavalcadeSpot {
   id: string; name: string; label: string; x: number; y: number;
@@ -260,7 +277,7 @@ const FENCES: [number, number, number, number][] = [
   [1006, 428, 1006, 516], [1006, 516, 1136, 516],
   [1240, 470, 1360, 470],
 ];
-const PROPS: { kind: string; x: number; y: number; s: number }[] = [
+const PROPS: { kind: string; x: number; y: number; s: number; troop?: boolean }[] = [
   { kind: "crate", x: 336, y: 1016, s: 1 }, { kind: "crate2", x: 364, y: 1030, s: 0.9 },
   { kind: "wood", x: 436, y: 892, s: 1 }, { kind: "crate", x: 644, y: 890, s: 1.05 },
   { kind: "crate2", x: 672, y: 902, s: 0.9 }, { kind: "wood", x: 1284, y: 452, s: 1.1 },
@@ -268,9 +285,10 @@ const PROPS: { kind: string; x: number; y: number; s: number }[] = [
   { kind: "cross", x: 652, y: 492, s: 0.95 }, { kind: "chest", x: 1218, y: 158, s: 0.95 },
   { kind: "tent", x: 1312, y: 452, s: 1 }, { kind: "campfire", x: 1272, y: 486, s: 0.9 },
   // Barracas e caixas da tropa: feira de cavalos e companhia de circo.
-  { kind: "tent", x: 668, y: 478, s: 0.95 }, { kind: "tent", x: 492, y: 586, s: 0.9 },
-  { kind: "crate", x: 716, y: 502, s: 0.95 }, { kind: "crate2", x: 540, y: 612, s: 0.9 },
-  { kind: "wood", x: 880, y: 462, s: 0.95 },
+  // Só aparecem junto com a cavalgada, quando a narrativa chegar nela.
+  { kind: "tent", x: 668, y: 478, s: 0.95, troop: true }, { kind: "tent", x: 492, y: 586, s: 0.9, troop: true },
+  { kind: "crate", x: 716, y: 502, s: 0.95, troop: true }, { kind: "crate2", x: 540, y: 612, s: 0.9, troop: true },
+  { kind: "wood", x: 880, y: 462, s: 0.95, troop: true },
   { kind: "reeds", x: 1012, y: 330, s: 1 }, { kind: "reeds", x: 1158, y: 326, s: 0.9 },
   { kind: "reeds", x: 1086, y: 352, s: 0.85 },
 ];
@@ -311,27 +329,38 @@ interface Npc {
 }
 const NPCS: Npc[] = [
   {
+    // Quaderna virou NPC central: fica na porta da Cadeia de Taperoá, com
+    // a aparência do livro (pele morena carregada, gandola e calça cáquis,
+    // alpercatas, chapéu de couro liso, sem estrela e sem bainha
+    // flutuante), contando o relato e pregando o Quinto Império. A
+    // conversa com ele tem escolhas próprias (ver interact).
+    id: "npc-quaderna", name: "Dom Pedro Dinis Ferreira-Quaderna", x: 182, y: 1052, sheet: "quaderna", dir: 5,
+    first: "Na porta da Cadeia de Taperoá, de gandola e calça cáquis, alpercatas-de-rabicho e chapéu de couro liso, Quaderna escreve num caderno grosso e levanta os olhos como quem reconhece um personagem que ainda não inventou. «Chegou na hora certa. Eu sou Dom Pedro Dinis Ferreira-Quaderna, cronista-fidalgo e poeta-escrivão, e estou contando, sob inquérito, como a Estranha Cavalgada passou por Taperoá e como o Quinto Império há de nascer da Pedra do Reino. O juiz quer provas. O sertão quer a história. E você — veio acreditar, investigar, ajudar ou desmascarar?»",
+    again: "«Voltou. Bom sinal: quem escuta meu relato uma vez sempre volta para ouvir o resto. O Quinto Império não se faz só de pedra e bandeira, faz-se de quem acredita — ou de quem duvida com método. Vá à estrada, à fazenda e à Pedra, e depois me conte o que viu: eu ponho no folheto.»",
+    effects: {}, effectLabel: "",
+  },
+  {
     id: "npc-cantador", name: "O cantador encarnado", x: 945, y: 660, sheet: "npcCantador", dir: 7,
-    first: "«Seu Quaderna, o sertão inteiro já sabe do seu inquérito. Canta comigo um mote aqui na encruzilhada, que cantador parado enferruja.» Vocês cantam dois versos e a estrada inteira parece escutar.",
+    first: "«O sertão inteiro já sabe do inquérito de Quaderna. Canta comigo um mote aqui na encruzilhada, que cantador parado enferruja.» Vocês cantam dois versos e a estrada inteira parece escutar.",
     again: "«De novo por aqui? A Pedra continua lá em cima, esperando quem tenha coragem e rima. E cuidado: a caatinga anda cheia de onça e de jagunço. A furna, então, nem se fala.»",
     effects: { fama: 1 }, effectLabel: "Fama +1",
   },
   {
     id: "npc-fazendeiro", name: "Dom Pedro Sebastião Garcia-Barretto", x: 1215, y: 445, sheet: "npcFazendeiro", dir: 6,
-    first: "Seu tio e padrinho, dono da Fazenda Onça Malhada, recebe você na varanda da frente, onde a onça-pintada mansa é criada solta. «Sobrinho, se for subir para a Pedra, leve água e juízo — nessa ordem. E se o juiz perguntar, diga que aqui ninguém viu cavaleiro nenhum.» Ele pisca. Você entende.",
-    again: "«O café está no fogo, afilhado. A onça da varanda já te reconheceu. Mas a porteira, como sempre, é por sua conta — e os cachorros andam bravos.»",
+    first: "Dom Pedro Sebastião Garcia-Barretto, tio e padrinho de Quaderna e dono da Fazenda Onça Malhada, recebe você na varanda da frente, onde a onça-pintada mansa é criada solta. «Se for subir para a Pedra, leve água e juízo — nessa ordem. E se o juiz perguntar, diga que aqui ninguém viu cavaleiro nenhum.» Ele pisca. Você entende.",
+    again: "«O café está no fogo. A onça da varanda já te reconheceu — sinal de que Quaderna falou de você. Mas a porteira, como sempre, é por sua conta — e os cachorros andam bravos.»",
     effects: { fe: 1 }, effectLabel: "Fé +1",
   },
   {
     id: "npc-vaqueiro", name: "O vaqueiro da porteira", x: 1088, y: 568, sheet: "npcVaqueiro", dir: 5,
-    first: "«Passou gente de noite pela estrada, seu Quaderna. Gente que não pede licença nem dá bom-dia. O rastro ia para o lado da Pedra.»",
-    again: "«O rastro continua lá, se o senhor quiser olhar de novo. De noite, nem chegue perto da furna: dizem que as visagens descem e o escuro lá dentro é de outro mundo.»",
+    first: "«Passou gente de noite pela estrada. Gente que não pede licença nem dá bom-dia. O rastro ia para o lado da Pedra.»",
+    again: "«O rastro continua lá, se quiser olhar de novo. De noite, nem chegue perto da furna: dizem que as visagens descem e o escuro lá dentro é de outro mundo.»",
     effects: { loucura: 1 }, effectLabel: "Loucura +1",
   },
   {
     id: "npc-juiz", name: "O juiz-corregedor", x: 320, y: 1010, sheet: "npcJuiz", dir: 5,
-    first: "O juiz toma ar na porta da Cadeia de Taperoá, onde você escreve e narra o inquérito, e olha você por cima dos óculos. «Passeando, Quaderna? Não se afaste muito. Sua história ainda não terminou.»",
-    again: "«Ainda por aqui? O inquérito espera, e eu também. E nada de arranjar briga em Taperoá.»",
+    first: "O juiz toma ar na porta da Cadeia de Taperoá, onde Quaderna escreve e narra o inquérito, e olha você por cima dos óculos. «Veio ouvir o réu, foi? Não se afaste muito. A história dele ainda não terminou — e a sua, pelo visto, está começando.»",
+    again: "«Ainda por aqui? O inquérito espera, Quaderna espera, e eu também. E nada de arranjar briga em Taperoá.»",
     effects: { culpa: 1 }, effectLabel: "Culpa +1",
   },
   {
@@ -344,20 +373,20 @@ const NPCS: Npc[] = [
   },
   {
     id: "npc-lino", name: "Cantador Lino Pedra-Verde", x: 548, y: 868, sheet: "npcCantador", dir: 6,
-    first: "Lino Pedra-Verde, cantador e poeta, já fez folheto sobre o caso da cavalgada. «Seu Quaderna, o senhor conta no inquérito e eu canto na feira. No fim, quem guarda a história é o verso — o resto é poeira de estrada.»",
-    again: "«Meu folheto da cavalgada vende mais que rapadura em dia de feira. O senhor devia cobrar direitos de personagem.»",
+    first: "Lino Pedra-Verde, cantador e poeta, já fez folheto sobre o caso da cavalgada. «Quaderna conta no inquérito e eu canto na feira. No fim, quem guarda a história é o verso — o resto é poeira de estrada.»",
+    again: "«Meu folheto da cavalgada vende mais que rapadura em dia de feira. Quaderna devia cobrar direitos de personagem.»",
     effects: { fama: 1 }, effectLabel: "Fama +1",
   },
   {
     id: "npc-eusebio", name: "Eusébio Monteiro", x: 432, y: 872, sheet: "npcFazendeiro", dir: 5,
-    first: "Eusébio Monteiro, amigo de rua de Quaderna, é citado em toda história de onça do sertão. «Onça de verdade, Quaderna, é a mansa da varanda da Onça Malhada. As da jaula da cavalgada são onça de desfilada: bonita, mas com plateia.»",
+    first: "Eusébio Monteiro, amigo de rua de Quaderna, é citado em toda história de onça do sertão. «Onça de verdade é a mansa da varanda da Onça Malhada. As da jaula da cavalgada são onça de desfilada: bonita, mas com plateia.»",
     again: "«Se for contar história de onça no inquérito, capricha. Juiz nenhum resiste a uma onça bem contada.»",
     effects: { loucura: 1 }, effectLabel: "Loucura +1",
   },
   {
     id: "npc-samuel", name: "Doutor Samuel Wandernes", x: 356, y: 1052, sheet: "npcJuiz", dir: 7,
-    first: "Doutor Samuel Wandernes, intelectual, poeta e promotor da comarca, foi quem chamou a cavalgada de desfilada moura. «Quaderna, aquilo era um comboio de mal-assombrados, feira de cavalos e companhia de circo numa tropa só. Severino Montenegro descreveu guerreiro mouro em soneto famoso; o senhor viu a tropa inteira passar em Taperoá.» Ele também cita, de passagem, as visões de Antônio Conselheiro em Canudos e o Padre Aristides Ferreira, degolado em Piancó em 1926 — nomes de folheto, não gente da estrada.",
-    again: "«Desfilada moura, Quaderna. Guarde a expressão: promotor também sabe fazer verso quando quer.»",
+    first: "Doutor Samuel Wandernes, intelectual, poeta e promotor da comarca, foi quem chamou a cavalgada de desfilada moura. «Aquilo era um comboio de mal-assombrados, feira de cavalos e companhia de circo numa tropa só. Severino Montenegro descreveu guerreiro mouro em soneto famoso; Quaderna viu — ou diz que viu — a tropa inteira passar em Taperoá.» Ele também cita, de passagem, as visões de Antônio Conselheiro em Canudos e o Padre Aristides Ferreira, degolado em Piancó em 1926 — nomes de folheto, não gente da estrada.",
+    again: "«Desfilada moura. Guarde a expressão: promotor também sabe fazer verso quando quer.»",
     effects: { loucura: 1 }, effectLabel: "Loucura +1",
   },
   {
@@ -368,8 +397,8 @@ const NPCS: Npc[] = [
   },
   {
     id: "npc-clemente", name: "Bacharel Clemente Hará de Ravasco Anvérsio", x: 288, y: 1092, sheet: "npcJuiz", dir: 6,
-    first: "O Bacharel Clemente Hará de Ravasco Anvérsio — advogado, filósofo e mestre-escola — lidera o Oncismo Negro-Tapuia do Brasil, movimento literário que exige fidelidade à realidade e às Onças do Sertão. «Quaderna, Gonçalves Dias, poeta e visionário, previu essa cavalgada; Joaquim de Souza-Andrade fez versos de onças no sertão; e Manuel de Oliveira Lima escreveu de bispos e monges medievais de armadura. Frei Simão é a prova viva de que eles tinham razão.»",
-    again: "«Fidelidade à realidade e às Onças do Sertão, Quaderna. O Oncismo Negro-Tapuia não aceita menos.»",
+    first: "O Bacharel Clemente Hará de Ravasco Anvérsio — advogado, filósofo e mestre-escola — lidera o Oncismo Negro-Tapuia do Brasil, movimento literário que exige fidelidade à realidade e às Onças do Sertão. «Gonçalves Dias, poeta e visionário, previu essa cavalgada; Joaquim de Souza-Andrade fez versos de onças no sertão; e Manuel de Oliveira Lima escreveu de bispos e monges medievais de armadura. Frei Simão é a prova viva de que eles tinham razão.»",
+    again: "«Fidelidade à realidade e às Onças do Sertão. O Oncismo Negro-Tapuia não aceita menos.»",
     effects: { fama: 1 }, effectLabel: "Fama +1",
   },
 ];
@@ -443,8 +472,10 @@ interface Dust { x: number; y: number; vx: number; vy: number; t: number; life: 
 interface FloatText { x: number; y: number; text: string; color: string; t: number; big?: boolean }
 interface Effect { kind: "swing" | "ring" | "heal" | "dash"; x: number; y: number; a: number; t: number }
 
-export const maxHpFor = (level: number) => 60 + level * 12;
-export const maxManaFor = (level: number) => 32 + level * 8;
+export const maxHpFor = (level: number, classId = "") =>
+  60 + level * 12 + (heroClass(classId)?.hpBonus ?? 0);
+export const maxManaFor = (level: number, classId = "") =>
+  32 + level * 8 + (heroClass(classId)?.manaBonus ?? 0);
 export const xpNextFor = (level: number) => Math.round(70 * Math.pow(level, 1.35));
 
 function dayPhase(minutes: number): { label: string; tint: string; night: boolean } {
@@ -468,13 +499,29 @@ const IMG_SRC: Record<string, string> = {
   quaderna: flareQuaderna, cangaceiro: flareCangaceiro, jagunco: flareJagunco,
   visagem: flareVisagem, npcFazendeiro: flareNpcFazendeiro, npcVaqueiro: flareNpcVaqueiro,
   npcCantador: flareNpcCantador, npcJuiz: flareNpcJuiz,
+  heroAzul: flareHeroAzul, heroBurel: flareHeroBurel,
   ground: flareGround, objects: flareObjects,
 };
+// Aparência escolhida na criação -> folha de sprite do jogador e retrato
+// do HUD. Quaderna (NPC) continua com a folha e o retrato dele.
+const HERO_SHEET: Record<string, string> = {
+  couro: "cangaceiro", encarnado: "jagunco", azul: "heroAzul", burel: "heroBurel",
+};
+const HERO_PORTRAIT: Record<string, string> = {
+  couro: fazendeiroPortrait, encarnado: cantadorPortrait,
+  azul: heroAzulPortrait, burel: heroBurelPortrait,
+};
+export function heroSheetKey(appearance: string): string {
+  return HERO_SHEET[appearance] ?? "heroAzul";
+}
+export function heroPortrait(appearance: string): string {
+  return HERO_PORTRAIT[appearance] ?? heroAzulPortrait;
+}
 // Linhas das folhas de personagem (célula 128, âncora 64/112)
 const ANIM_ROW: Record<string, number> = { stance: 0, run: 8, swing: 16, hit: 24, die: 32 };
 
 export function EkGame({
-  progress, objectivePlace, objectiveTitle, objectiveKicker,
+  progress, objectivePlace, objectiveTitle, cavalcadeVisible,
   paused, controlsSide, onSaveWorld, onEvent, onEnterScene,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -488,7 +535,13 @@ export function EkGame({
     target: null as null | { name: string; level: number; hp: number; maxHp: number },
     cds: [0, 0, 0], explored: 0, inFurna: false,
   });
-  const [dialogue, setDialogue] = useState<{ name: string; text: string; chip?: string } | null>(null);
+  const [dialogue, setDialogue] = useState<{
+    name: string; text: string; chip?: string;
+    choices?: {
+      stance: QuadernaStance; label: string; hint: string;
+      effects: Partial<Record<MeterKey, number>>; effectLabel: string; reply: string;
+    }[];
+  } | null>(null);
   const [dead, setDead] = useState(false);
   const [nearLabel, setNearLabel] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -508,7 +561,7 @@ export function EkGame({
     dust: [] as Dust[], lastFoot: 0,
     moveTarget: null as null | { x: number; y: number },
     attackTargetId: null as string | null,
-    lastSave: 0, toastT: 0, dead: false,
+    lastSave: 0, toastT: 0, dead: false, exploredCell: -1,
   });
   const keysRef = useRef<Set<string>>(new Set());
   const joyRef = useRef({ x: 0, y: 0 });
@@ -522,9 +575,20 @@ export function EkGame({
   progressRef.current = progress;
   const objectiveRef = useRef({ objectivePlace, objectiveTitle });
   objectiveRef.current = { objectivePlace, objectiveTitle };
+  const cavalcadeRef = useRef(cavalcadeVisible);
+  cavalcadeRef.current = cavalcadeVisible;
   const nearRef = useRef<{ kind: string; label: string; npc?: Npc; item?: Collectible; spot?: CavalcadeSpot } | null>(null);
   // Retângulos reais dos painéis do HUD (data-hud), medidos no DOM, para os
   // nomes desenhados no canvas nunca ficarem escondidos atrás deles.
+  // Caches de desenho: chão estático fora da tela, sombra suave e vinheta,
+  // para o quadro só compor o que muda (personagens, efeitos, nomes).
+  const groundCacheRef = useRef<{
+    canvas: HTMLCanvasElement | null; ox: number; oy: number;
+    w: number; h: number; zoom: number; dpr: number; groundReady: boolean;
+  }>({ canvas: null, ox: 0, oy: 0, w: 0, h: 0, zoom: 0, dpr: 0, groundReady: false });
+  const shadowSpriteRef = useRef<HTMLCanvasElement | null>(null);
+  const vignetteRef = useRef<{ key: string; grad: CanvasGradient | null }>({ key: "", grad: null });
+  const textWidthRef = useRef<Map<string, number>>(new Map());
   const hudRectsRef = useRef<{
     t: number; w: number; h: number;
     rects: { l: number; t: number; r: number; b: number }[];
@@ -574,8 +638,10 @@ export function EkGame({
   }
   function playerDamage() {
     const st = g.current;
-    const base = 8 + st.level * 2 + weaponBonus() + Math.floor(progressRef.current.fama / 2);
-    const crit = Math.random() < 0.12;
+    const cls = heroClass(progressRef.current.heroClass);
+    const base = 8 + st.level * 2 + weaponBonus() + (cls?.damageBonus ?? 0)
+      + Math.floor(progressRef.current.fama / 2);
+    const crit = Math.random() < 0.12 + (cls?.critBonus ?? 0);
     return { amount: Math.round(base * (0.85 + Math.random() * 0.4) * (crit ? 1.7 : 1)), crit };
   }
   function gainXp(amount: number) {
@@ -584,8 +650,8 @@ export function EkGame({
     while (st.xp >= xpNextFor(st.level) && st.level < 30) {
       st.xp -= xpNextFor(st.level);
       st.level += 1;
-      st.hp = maxHpFor(st.level);
-      st.mana = maxManaFor(st.level);
+      st.hp = maxHpFor(st.level, progressRef.current.heroClass);
+      st.mana = maxManaFor(st.level, progressRef.current.heroClass);
       st.floats.push({ x: st.x, y: st.y - 40, text: `NÍVEL ${st.level}!`, color: "#e3b94e", t: 0, big: true });
       showToast(`Você subiu para o nível ${st.level}. Vida e mana restauradas.`);
     }
@@ -685,9 +751,12 @@ export function EkGame({
   function skill(index: number) {
     const st = g.current;
     if (pausedRef.current || st.dead || (st.cds[index] ?? 0) > 0) return;
+    // A habilidade inicial da classe ocupa o seu botão com custo, recarga
+    // e força próprios; os outros botões seguem genéricos.
+    const def = skillFor(progressRef.current.heroClass, index as 0 | 1 | 2);
     if (index === 0) {
-      if (st.mana < 12) { showToast("Mana insuficiente para o Verso Cortante."); return; }
-      st.mana -= 12; st.cds[0] = 6;
+      if (st.mana < def.mana) { showToast(`Mana insuficiente para ${def.name}.`); return; }
+      st.mana -= def.mana; st.cds[0] = def.cd;
       st.attackAnim = 0.42; st.attackDir = st.dir;
       st.effects.push({ kind: "ring", x: st.x, y: st.y, a: 0, t: 0 });
       let hit = 0;
@@ -695,22 +764,22 @@ export function EkGame({
         if (e.dead) continue;
         if (Math.hypot(e.x - st.x, e.y - st.y) <= 128) {
           const { amount, crit } = playerDamage();
-          damageEnemy(e, Math.round(amount * 1.25), crit);
+          damageEnemy(e, Math.round(amount * def.power), crit);
           hit++;
         }
       }
-      if (hit === 0) showToast("Verso Cortante: nenhum inimigo por perto.");
+      if (hit === 0) showToast(`${def.name}: nenhum inimigo por perto.`);
     } else if (index === 1) {
-      if (st.mana < 16) { showToast("Mana insuficiente para a Reza."); return; }
-      if (st.hp >= maxHpFor(st.level)) { showToast("Sua vida já está cheia."); return; }
-      st.mana -= 16; st.cds[1] = 14;
-      const heal = Math.round(maxHpFor(st.level) * 0.38);
-      st.hp = Math.min(maxHpFor(st.level), st.hp + heal);
+      if (st.mana < def.mana) { showToast(`Mana insuficiente para ${def.name}.`); return; }
+      if (st.hp >= maxHpFor(st.level, progressRef.current.heroClass)) { showToast("Sua vida já está cheia."); return; }
+      st.mana -= def.mana; st.cds[1] = def.cd;
+      const heal = Math.round(maxHpFor(st.level, progressRef.current.heroClass) * def.power);
+      st.hp = Math.min(maxHpFor(st.level, progressRef.current.heroClass), st.hp + heal);
       st.effects.push({ kind: "heal", x: st.x, y: st.y, a: 0, t: 0 });
       st.floats.push({ x: st.x, y: st.y - 76, text: `+${heal}`, color: "#7ee08a", t: 0, big: true });
     } else {
-      if (st.mana < 10) { showToast("Mana insuficiente para a Investida."); return; }
-      st.mana -= 10; st.cds[2] = 8;
+      if (st.mana < def.mana) { showToast(`Mana insuficiente para ${def.name}.`); return; }
+      st.mana -= def.mana; st.cds[2] = def.cd;
       st.dashAnim = 0.38;
       st.attackAnim = 0.42;
       const target = nearestEnemy(270);
@@ -736,7 +805,7 @@ export function EkGame({
         if (e.dead) continue;
         if (Math.hypot(e.x - st.x, e.y - st.y) <= 86) {
           const { amount, crit } = playerDamage();
-          damageEnemy(e, Math.round(amount * 1.4), crit);
+          damageEnemy(e, Math.round(amount * def.power), crit);
         }
       }
     }
@@ -746,10 +815,10 @@ export function EkGame({
     const st = g.current;
     if (pausedRef.current || st.dead) return;
     if (st.potions <= 0) { showToast("Sem poções. Compre em Taperoá ou derrote inimigos."); return; }
-    if (st.hp >= maxHpFor(st.level)) { showToast("Sua vida já está cheia."); return; }
+    if (st.hp >= maxHpFor(st.level, progressRef.current.heroClass)) { showToast("Sua vida já está cheia."); return; }
     st.potions -= 1;
-    const heal = Math.round(maxHpFor(st.level) * 0.5);
-    st.hp = Math.min(maxHpFor(st.level), st.hp + heal);
+    const heal = Math.round(maxHpFor(st.level, progressRef.current.heroClass) * 0.5);
+    st.hp = Math.min(maxHpFor(st.level, progressRef.current.heroClass), st.hp + heal);
     st.floats.push({ x: st.x, y: st.y - 76, text: `+${heal}`, color: "#7ee08a", t: 0, big: true });
     persistRef.current();
   }
@@ -770,6 +839,9 @@ export function EkGame({
       if (d < 95) candidates.push({ kind: "npc", label: `Falar com ${npc.name}`, d, npc });
     }
     for (const spot of CAVALCADE_SPOTS) {
+      // Antes da vez dela, a cavalgada não está na estrada nem para
+      // examinar; a onça mansa da varanda fica sempre.
+      if (!cavalcadeRef.current && spot.id.startsWith("cavalgada-")) continue;
       const d = Math.hypot(st.x - spot.x, st.y - spot.y);
       const radius = spot.id === "cavalgada-cavaleiros" ? 145 : 118;
       if (d < radius) candidates.push({ kind: "cavalcade", label: `Examinar ${spot.label}`, d: d - 12, spot });
@@ -794,7 +866,7 @@ export function EkGame({
     }
     if (near.kind === "shop") {
       if (st.gold < 15) {
-        setDialogue({ name: "Venda de Taperoá", text: "«Poção de vida é 15 réis, seu Quaderna. Volta quando o bolso estiver mais cheio — ou quando derrubar algum jagunço por aí.»" });
+        setDialogue({ name: "Venda de Taperoá", text: "«Poção de vida é 15 réis. Volta quando o bolso estiver mais cheio — ou quando derrubar algum jagunço por aí.»" });
         return;
       }
       st.gold -= 15;
@@ -806,8 +878,8 @@ export function EkGame({
     if (near.kind === "rest") {
       const cost = Math.min(10, st.gold);
       st.gold -= cost;
-      st.hp = maxHpFor(st.level);
-      st.mana = maxManaFor(st.level);
+      st.hp = maxHpFor(st.level, progressRef.current.heroClass);
+      st.mana = maxManaFor(st.level, progressRef.current.heroClass);
       st.minutes = 7 * 60;
       st.defeated.clear();
       st.loot = [];
@@ -823,6 +895,43 @@ export function EkGame({
     if (near.kind === "npc" && near.npc) {
       const npc = near.npc;
       const first = !progressRef.current.talked.includes(npc.id);
+      if (npc.id === "npc-quaderna") {
+        // Quaderna conta o relato e prega o Quinto Império; o jogador
+        // decide a postura diante dele. Os medidores viram reputação:
+        // só a primeira escolha mexe neles, para não virar fazenda de
+        // pontos; depois dá para mudar de postura sem efeito novo.
+        setDialogue({
+          name: npc.name,
+          text: first ? npc.first : npc.again,
+          choices: [
+            {
+              stance: "acreditar", label: "Acreditar no relato",
+              hint: "O Quinto Império começa em quem crê",
+              effects: { fe: 2, loucura: 1 }, effectLabel: "Fé +2 · Loucura +1",
+              reply: "Os olhos de Quaderna acendem como lamparina em capela. «Então você também vê. A Pedra guarda o reino, a cavalgada foi o sinal, e nós — nós somos a prova viva de que o Quinto Império já começou. Vá, veja a estrada com olhos de quem crê, e volte para me contar.»",
+            },
+            {
+              stance: "investigar", label: "Investigar antes de crer",
+              hint: "Prova, rastro e testemunha",
+              effects: { fama: 1, culpa: 1 }, effectLabel: "Fama +1 · Culpa +1",
+              reply: "Quaderna sorri de lado, nem ofendido nem surpreso. «Investigue, pois. Pergunte ao vaqueiro pelo rastro, ao cantador pelo mote, à fazenda pela onça. Só cuidado: quem investiga meu relato costuma voltar com mais perguntas do que trouxe — e com fama de teimoso.»",
+            },
+            {
+              stance: "ajudar", label: "Ajudar a contar e provar",
+              hint: "Folheto, estrada e testemunha",
+              effects: { fama: 2, fe: 1 }, effectLabel: "Fama +2 · Fé +1",
+              reply: "«Ajuda!» Quaderna bate a mão no caderno como quem sela um pacto. «Então somos dois cronistas agora. Eu conto, você anda o sertão e traz o que viu: rastro, verso, jaula, pedra. A Gazeta imprime, Taparica risca, e o juiz que se prepare.»",
+            },
+            {
+              stance: "desmascarar", label: "Desmascarar o exagero",
+              hint: "Separar fato de floreio",
+              effects: { culpa: 2, fama: 1 }, effectLabel: "Culpa +2 · Fama +1",
+              reply: "Quaderna ergue o queixo, ofendido com elegância. «Desmascarar? Meu caro, a verdade sem floreio é só metade da verdade. Mas vá: procure a contradição, aperte as testemunhas. Se achar o fio solto, traga aqui — eu mesmo ponho no folheto, com seu nome.»",
+            },
+          ],
+        });
+        return;
+      }
       if (first) eventRef.current({ effects: npc.effects, talkedId: npc.id });
       setDialogue({ name: npc.name, text: first ? npc.first : npc.again, chip: first ? npc.effectLabel : undefined });
       return;
@@ -846,14 +955,27 @@ export function EkGame({
       persistRef.current();
     }
   }
+  function chooseStance(choice: NonNullable<NonNullable<typeof dialogue>["choices"]>[number]) {
+    const first = !progressRef.current.talked.includes("npc-quaderna");
+    eventRef.current({
+      effects: first ? choice.effects : {},
+      talkedId: "npc-quaderna",
+      quadernaStance: choice.stance,
+    });
+    setDialogue({
+      name: "Dom Pedro Dinis Ferreira-Quaderna",
+      text: choice.reply,
+      chip: first ? choice.effectLabel : "Postura registrada",
+    });
+  }
   const actionsRef = useRef({ attack, skill, drinkPotion, interact });
   actionsRef.current = { attack, skill, drinkPotion, interact };
 
   function revive() {
     const st = g.current;
     st.x = VILA.x; st.y = VILA.y + 95;
-    st.hp = maxHpFor(st.level);
-    st.mana = maxManaFor(st.level);
+    st.hp = maxHpFor(st.level, progressRef.current.heroClass);
+    st.mana = maxManaFor(st.level, progressRef.current.heroClass);
     st.gold = Math.max(0, st.gold - Math.round(st.gold * 0.1));
     st.dead = false;
     st.attackTargetId = null;
@@ -865,6 +987,10 @@ export function EkGame({
   // --- Laço principal: movimento, IA, combate, loot e desenho isométrico ---
   useEffect(() => {
     for (const [key, src] of Object.entries(IMG_SRC)) {
+      // Só baixa a folha da aparência escolhida (as outras duas folhas de
+      // herói são grandes e não entram nesta partida).
+      if ((key === "heroAzul" || key === "heroBurel")
+        && heroSheetKey(progressRef.current.heroAppearance) !== key) continue;
       const img = new Image();
       img.src = src;
       imagesRef.current[key] = img;
@@ -883,7 +1009,9 @@ export function EkGame({
       if (canvas && wrap) {
         const w = wrap.clientWidth;
         const h = wrap.clientHeight;
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        // Celular: teto de 1,5 no DPR (menos pixels para compor, sem
+        // perder nitidez perceptível no sprite); desktop até 2.
+        const dpr = Math.min(Math.min(w, h) < 600 ? 1.5 : 2, window.devicePixelRatio || 1);
         if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
           canvas.width = Math.round(w * dpr);
           canvas.height = Math.round(h * dpr);
@@ -895,7 +1023,7 @@ export function EkGame({
       if (hudT > 0.12) {
         hudT = 0;
         const target = pausedRef.current ? null : nearestEnemy(250);
-        setHud({
+        const nextHud = {
           hp: Math.max(0, Math.round(st.hp)), mana: Math.round(st.mana),
           level: st.level, xp: st.xp, gold: st.gold, potions: st.potions,
           minutes: Math.floor(st.minutes),
@@ -904,6 +1032,18 @@ export function EkGame({
             : null,
           cds: [...st.cds], explored: st.explored.size,
           inFurna: Math.hypot(st.x - 1175, st.y - 125) < 215,
+        };
+        // HUD em DOM só atualiza quando algo visível muda (evita
+        // re-render do minimapa e dos botões a cada 120 ms).
+        setHud((prev) => {
+          const same = prev.hp === nextHud.hp && prev.mana === nextHud.mana
+            && prev.level === nextHud.level && prev.xp === nextHud.xp
+            && prev.gold === nextHud.gold && prev.potions === nextHud.potions
+            && prev.minutes === nextHud.minutes && prev.explored === nextHud.explored
+            && prev.inFurna === nextHud.inFurna
+            && prev.cds.every((c, i) => Math.abs(c - (nextHud.cds[i] ?? 0)) < 0.05)
+            && JSON.stringify(prev.target) === JSON.stringify(nextHud.target);
+          return same ? prev : nextHud;
         });
         const near = pausedRef.current ? null : computeNear();
         nearRef.current = near;
@@ -921,17 +1061,20 @@ export function EkGame({
       const prevX = st.x;
       const prevY = st.y;
       st.attackCd = Math.max(0, st.attackCd - dt);
-      st.cds = st.cds.map((c) => Math.max(0, c - dt));
+      for (let i = 0; i < st.cds.length; i++) st.cds[i] = Math.max(0, (st.cds[i] ?? 0) - dt);
       st.hurtT = Math.max(0, st.hurtT - dt);
       st.attackAnim = Math.max(0, st.attackAnim - dt);
       st.dashAnim = Math.max(0, st.dashAnim - dt);
-      st.mana = Math.min(maxManaFor(st.level), st.mana + dt * 1.6);
+      st.mana = Math.min(maxManaFor(st.level, progressRef.current.heroClass), st.mana + dt * 1.6);
       st.minutes = (st.minutes + dt * 3.2) % 1440;
       const night = dayPhase(st.minutes).night;
 
       // Área explorada para o minimapa.
       const cx = Math.floor(st.x / TILE);
       const cy = Math.floor(st.y / TILE);
+      const cellNow = cy * 1000 + cx;
+      if (cellNow !== st.exploredCell) {
+        st.exploredCell = cellNow;
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
           const gx = cx + dx;
@@ -940,6 +1083,7 @@ export function EkGame({
             st.explored.add(gy * (WORLD_W / TILE) + gx);
           }
         }
+      }
       }
 
       // Movimento tipo Diablo: joystick, teclado, toque/segurar no chão
@@ -1041,6 +1185,9 @@ export function EkGame({
       }
 
       // Inimigos: percebem, cercam o personagem e se separam uns dos outros.
+      const inSafeTown =
+        Math.hypot(st.x - VILA.x, st.y - VILA.y) < 170 ||
+        Math.hypot(st.x - 240, st.y - 980) < 155;
       for (const e of st.enemies) {
         e.flash = Math.max(0, e.flash - dt);
         e.attackT = Math.max(0, e.attackT - dt);
@@ -1053,9 +1200,6 @@ export function EkGame({
         const dHome = Math.hypot(e.homeX - e.x, e.homeY - e.y);
         const aggro = night || inFurna ? 255 : 212;
         let mx = 0, my = 0, espeed = 0;
-        const inSafeTown =
-          Math.hypot(st.x - VILA.x, st.y - VILA.y) < 170 ||
-          Math.hypot(st.x - 240, st.y - 980) < 155;
         if (!inSafeTown && dPlayer < aggro && dHome < 440) {
           // Ponto de cerco ao redor do personagem, um ângulo para cada um.
           const tx = st.x + Math.cos(e.slot) * 46;
@@ -1122,9 +1266,13 @@ export function EkGame({
           e.phase = (e.phase + moved / 118) % 1;
         }
       }
-      st.enemies = st.enemies.filter((e) => !e.dead || e.deathT < 0.85);
-      st.floats = st.floats.filter((f) => (f.t += dt) < 1.15);
-      st.effects = st.effects.filter((f) => (f.t += dt) < 0.45);
+      if (st.enemies.some((e) => e.dead && e.deathT >= 0.85)) {
+        st.enemies = st.enemies.filter((e) => !e.dead || e.deathT < 0.85);
+      }
+      for (const f of st.floats) f.t += dt;
+      if (st.floats.some((f) => f.t >= 1.15)) st.floats = st.floats.filter((f) => f.t < 1.15);
+      for (const f of st.effects) f.t += dt;
+      if (st.effects.some((f) => f.t >= 0.45)) st.effects = st.effects.filter((f) => f.t < 0.45);
 
       if (now - st.lastSave > 6000) {
         st.lastSave = now;
@@ -1169,7 +1317,7 @@ export function EkGame({
   }, []);
 
   function draw(canvas: HTMLCanvasElement, w: number, h: number, dpr: number, t: number) {
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
     const st = g.current;
     const zoom = w < 480 ? 1.0 : 1.16;
@@ -1193,54 +1341,106 @@ export function EkGame({
     const night = dayPhase(st.minutes).night;
 
     // --- Chão em grade isométrica de losangos (tiles do Flare) ---
+    // O terreno é estático: fica num canvas fora da tela maior que a
+    // vista (margem de 192px) e só é redesenhado quando a câmera sai da
+    // margem, muda o tamanho/zoom/DPR ou a imagem do chão termina de
+    // carregar. No quadro normal é um único drawImage.
     const groundImg = img("ground");
     const tileW = TILE * 2 * SX;
     const tileH = TILE * 2 * SY;
-    for (let gy = -640; gy < WORLD_H + 640; gy += TILE) {
-      for (let gx = -640; gx < WORLD_W + 640; gx += TILE) {
-        const cx = gx + TILE / 2;
-        const cy = gy + TILE / 2;
-        const c = S(cx, cy);
-        if (c.x < -tileW || c.x > w + tileW || c.y < -tileH || c.y > h + tileH) continue;
-        const dPath = distToPath(cx, cy);
-        const dFurna = Math.hypot(cx - 1175, cy - 125);
-        const dVila = Math.hypot(cx - VILA.x, cy - VILA.y);
-        const dInq = Math.hypot(cx - 240, cy - 980);
-        const dPedra = Math.hypot(cx - 1390, cy - 210);
-        let set = "dry";
-        if (dFurna < 225) set = "dark";
-        else if (dVila < 205 || dInq < 180) set = "stone";
-        else if (dPath < 46 || dPedra < 190) set = "sand";
-        else if (dPath < 78 && hash2(gx, gy) > 0.45) set = "sand";
-        const outside = cx < 0 || cy < 0 || cx > WORLD_W || cy > WORLD_H;
-        if (outside) set = "dry";
-        const spec = GROUND_ROWS[set] ?? GROUND_ROWS["dry"]!;
-        const variant = Math.floor(hash2(gx * 1.3, gy * 2.1) * spec.count) % spec.count;
-        if (groundImg) {
-          ctx.drawImage(
-            groundImg, variant * 96, spec.row * 48, 96, 48,
-            c.x - tileW / 2 - 0.6, c.y - tileH / 2 - 0.3, tileW + 1.2, tileH + 0.6,
-          );
-          if (outside) {
-            ctx.beginPath();
-            ctx.moveTo(c.x, c.y - tileH / 2);
-            ctx.lineTo(c.x + tileW / 2, c.y);
-            ctx.lineTo(c.x, c.y + tileH / 2);
-            ctx.lineTo(c.x - tileW / 2, c.y);
-            ctx.closePath();
-            ctx.fillStyle = "rgba(52,40,22,0.45)";
-            ctx.fill();
+    {
+      const M = 192;
+      const cacheW = w + 2 * M;
+      const cacheH = h + 2 * M;
+      const gc = groundCacheRef.current;
+      const viewL = cam.x - w / 2;
+      const viewT = cam.y - h / 2 - 24;
+      const stale = !gc.canvas || gc.w !== cacheW || gc.h !== cacheH
+        || gc.zoom !== zoom || gc.dpr !== dpr || gc.groundReady !== !!groundImg
+        || viewL < gc.ox + 8 || viewT < gc.oy + 8
+        || viewL + w > gc.ox + cacheW - 8 || viewT + h > gc.oy + cacheH - 8;
+      if (stale) {
+        gc.ox = Math.floor((viewL - M) / 64) * 64;
+        gc.oy = Math.floor((viewT - M) / 32) * 32;
+        gc.w = cacheW; gc.h = cacheH; gc.zoom = zoom; gc.dpr = dpr;
+        gc.groundReady = !!groundImg;
+        if (!gc.canvas) gc.canvas = document.createElement("canvas");
+        gc.canvas.width = Math.round(cacheW * dpr);
+        gc.canvas.height = Math.round(cacheH * dpr);
+        const gctx = gc.canvas.getContext("2d");
+        if (gctx) {
+          gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          gctx.imageSmoothingEnabled = true;
+          gctx.fillStyle = "#6e5a38";
+          gctx.fillRect(0, 0, cacheW, cacheH);
+          // Faixa de mundo coberta pelo cache (inversa do isométrico nos
+          // cantos), para iterar só os losangos que podem aparecer.
+          const inv = (sx: number, sy: number) => {
+            const a = sx / SX;
+            const b = sy / SY;
+            return { x: (a + b) / 2, y: (b - a) / 2 };
+          };
+          const corners = [
+            inv(gc.ox, gc.oy), inv(gc.ox + cacheW, gc.oy),
+            inv(gc.ox, gc.oy + cacheH), inv(gc.ox + cacheW, gc.oy + cacheH),
+          ];
+          const gx0 = Math.max(-640, Math.floor(Math.min(...corners.map((c) => c.x)) / TILE) * TILE - TILE);
+          const gx1 = Math.min(WORLD_W + 640, Math.ceil(Math.max(...corners.map((c) => c.x)) / TILE) * TILE + TILE);
+          const gy0 = Math.max(-640, Math.floor(Math.min(...corners.map((c) => c.y)) / TILE) * TILE - TILE);
+          const gy1 = Math.min(WORLD_H + 640, Math.ceil(Math.max(...corners.map((c) => c.y)) / TILE) * TILE + TILE);
+          for (let gy = gy0; gy < gy1; gy += TILE) {
+            for (let gx = gx0; gx < gx1; gx += TILE) {
+              const cx = gx + TILE / 2;
+              const cy = gy + TILE / 2;
+              const ip = iso(cx, cy);
+              const px = ip.x - gc.ox;
+              const py = ip.y - gc.oy;
+              if (px < -tileW || px > cacheW + tileW || py < -tileH || py > cacheH + tileH) continue;
+              const dPath = distToPath(cx, cy);
+              const dFurna = Math.hypot(cx - 1175, cy - 125);
+              const dVila = Math.hypot(cx - VILA.x, cy - VILA.y);
+              const dInq = Math.hypot(cx - 240, cy - 980);
+              const dPedra = Math.hypot(cx - 1390, cy - 210);
+              let set = "dry";
+              if (dFurna < 225) set = "dark";
+              else if (dVila < 205 || dInq < 180) set = "stone";
+              else if (dPath < 46 || dPedra < 190) set = "sand";
+              else if (dPath < 78 && hash2(gx, gy) > 0.45) set = "sand";
+              const outside = cx < 0 || cy < 0 || cx > WORLD_W || cy > WORLD_H;
+              if (outside) set = "dry";
+              const spec = GROUND_ROWS[set] ?? GROUND_ROWS["dry"]!;
+              const variant = Math.floor(hash2(gx * 1.3, gy * 2.1) * spec.count) % spec.count;
+              if (groundImg) {
+                gctx.drawImage(
+                  groundImg, variant * 96, spec.row * 48, 96, 48,
+                  px - tileW / 2 - 0.6, py - tileH / 2 - 0.3, tileW + 1.2, tileH + 0.6,
+                );
+                if (outside) {
+                  gctx.beginPath();
+                  gctx.moveTo(px, py - tileH / 2);
+                  gctx.lineTo(px + tileW / 2, py);
+                  gctx.lineTo(px, py + tileH / 2);
+                  gctx.lineTo(px - tileW / 2, py);
+                  gctx.closePath();
+                  gctx.fillStyle = "rgba(52,40,22,0.45)";
+                  gctx.fill();
+                }
+              } else {
+                gctx.beginPath();
+                gctx.moveTo(px, py - tileH / 2);
+                gctx.lineTo(px + tileW / 2, py);
+                gctx.lineTo(px, py + tileH / 2);
+                gctx.lineTo(px - tileW / 2, py);
+                gctx.closePath();
+                gctx.fillStyle = set === "sand" ? "#c8a869" : set === "stone" ? "#8d8574" : set === "dark" ? "#4a463e" : "#8a7a48";
+                gctx.fill();
+              }
+            }
           }
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(c.x, c.y - tileH / 2);
-          ctx.lineTo(c.x + tileW / 2, c.y);
-          ctx.lineTo(c.x, c.y + tileH / 2);
-          ctx.lineTo(c.x - tileW / 2, c.y);
-          ctx.closePath();
-          ctx.fillStyle = set === "sand" ? "#c8a869" : set === "stone" ? "#8d8574" : set === "dark" ? "#4a463e" : "#8a7a48";
-          ctx.fill();
         }
+      }
+      if (gc.canvas) {
+        ctx.drawImage(gc.canvas, gc.ox - viewL, gc.oy - viewT, cacheW, cacheH);
       }
     }
 
@@ -1325,10 +1525,17 @@ export function EkGame({
       const hits = (a: Box, b: Box, pad = 3) =>
         a.l < b.r + pad && a.r > b.l - pad && a.t < b.b + pad && a.b > b.t - pad;
       const inFurnaDark = Math.hypot(st.x - 1175, st.y - 125) < 300;
-      const ordered = [...pendingLabels].sort((a, b) => a.prio - b.prio);
+      const ordered = pendingLabels.sort((a, b) => a.prio - b.prio);
       for (const lb of ordered) {
         ctx.font = `${lb.bold ? "bold" : "600"} ${lb.size}px Georgia, serif`;
-        const tw = lb.badge ? 20 * zoom : lb.shield ? 40 * zoom : ctx.measureText(lb.text).width;
+        const widthKey = `${lb.bold ? "b" : "6"}${lb.size}|${lb.text}`;
+        let measured = textWidthRef.current.get(widthKey);
+        if (measured === undefined) {
+          measured = ctx.measureText(lb.text).width;
+          if (textWidthRef.current.size > 400) textWidthRef.current.clear();
+          textWidthRef.current.set(widthKey, measured);
+        }
+        const tw = lb.badge ? 20 * zoom : lb.shield ? 40 * zoom : measured;
         const bw = tw + (lb.pill ? 12 : 8);
         const bh = lb.badge ? 20 * zoom : lb.shield ? 52 * zoom
           : lb.size + 7 + (lb.barFrac !== undefined ? 12 : 0);
@@ -1405,9 +1612,13 @@ export function EkGame({
           ctx.arc(cx, (best.t + best.b) / 2, 10 * zoom, 0, Math.PI * 2);
           ctx.fillStyle = "#c9971c";
           ctx.fill();
-          ctx.fillStyle = "#241a0c";
           ctx.font = `bold ${14 * zoom}px Georgia, serif`;
           ctx.textAlign = "center";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = 3.5 * zoom;
+          ctx.strokeStyle = "#000000";
+          ctx.strokeText("!", cx, (best.t + best.b) / 2 + 5 * zoom);
+          ctx.fillStyle = "#ffffff";
           ctx.fillText("!", cx, (best.t + best.b) / 2 + 5 * zoom);
         } else if (lb.shield) {
           ctx.save();
@@ -1425,9 +1636,13 @@ export function EkGame({
           ctx.strokeStyle = "rgba(244,234,210,0.9)";
           ctx.lineWidth = 2;
           ctx.stroke();
-          ctx.fillStyle = "#f4ead2";
           ctx.font = "bold 27px Georgia, serif";
           ctx.textAlign = "center";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "#000000";
+          ctx.strokeText("!", 0, 11);
+          ctx.fillStyle = "#ffffff";
           ctx.fillText("!", 0, 11);
           ctx.restore();
         } else {
@@ -1440,10 +1655,12 @@ export function EkGame({
           }
           ctx.font = `${lb.bold ? "bold" : "600"} ${lb.size}px Georgia, serif`;
           ctx.textAlign = "center";
-          ctx.lineWidth = 3.5;
-          ctx.strokeStyle = "rgba(24,16,8,0.75)";
+          // Fonte branca com borda preta, proporcional ao tamanho do nome.
+          ctx.lineJoin = "round";
+          ctx.lineWidth = Math.min(4.5, Math.max(3, lb.size * 0.3));
+          ctx.strokeStyle = "rgba(0,0,0,0.95)";
           ctx.strokeText(lb.text, cx, baseline);
-          ctx.fillStyle = lb.color;
+          ctx.fillStyle = "#ffffff";
           ctx.fillText(lb.text, cx, baseline);
           if (lb.barFrac !== undefined) {
             const barW = 46;
@@ -1462,14 +1679,31 @@ export function EkGame({
       }
     };
     const softShadow = (x: number, y: number, rx: number, alpha = 0.3) => {
+      // Sombra suave a partir de um sprite radial pré-desenhado, em vez
+      // de criar um gradiente novo para cada personagem/objeto.
+      if (!shadowSpriteRef.current) {
+        const spr = document.createElement("canvas");
+        spr.width = 128; spr.height = 64;
+        const sctx = spr.getContext("2d");
+        if (sctx) {
+          const grad = sctx.createRadialGradient(64, 32, 2, 64, 32, 62);
+          grad.addColorStop(0, "rgba(26,18,8,0.32)");
+          grad.addColorStop(1, "rgba(26,18,8,0)");
+          sctx.save();
+          sctx.translate(64, 32);
+          sctx.scale(1, 0.5);
+          sctx.translate(-64, -32);
+          sctx.fillStyle = grad;
+          sctx.fillRect(0, -32, 128, 128);
+          sctx.restore();
+        }
+        shadowSpriteRef.current = spr;
+      }
       const p = S(x, y);
-      const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, rx);
-      grad.addColorStop(0, `rgba(26,18,8,${alpha})`);
-      grad.addColorStop(1, "rgba(26,18,8,0)");
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, rx, rx * 0.42, 0, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
-      ctx.fill();
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha / 0.32));
+      ctx.drawImage(shadowSpriteRef.current, p.x - rx, p.y - rx * 0.42, rx * 2, rx * 0.84);
+      ctx.restore();
     };
     // Objeto do atlas do Flare, ancorado no chão.
     const drawObj = (kind: string, x: number, y: number, scale: number, alpha = 1) => {
@@ -1706,9 +1940,13 @@ export function EkGame({
         const sign = b.style === "inquerito" ? "CADEIA" : "GAZETA";
         faceQuad(cornerD, cornerC, 0.38, 0.62, b.bh * 0.76, b.bh * 0.9, "#2e3d47");
         const p = facePt(cornerD, cornerC, 0.5, b.bh * 0.83);
-        ctx.fillStyle = "#e3b94e";
         ctx.font = `bold ${11 * zoom}px Georgia, serif`;
         ctx.textAlign = "center";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 3 * zoom;
+        ctx.strokeStyle = "#000000";
+        ctx.strokeText(sign, p.x, p.y + 4 * zoom);
+        ctx.fillStyle = "#ffffff";
         ctx.fillText(sign, p.x, p.y + 4 * zoom);
       }
       if (b.porch) {
@@ -1851,7 +2089,13 @@ export function EkGame({
     // --- Itens ordenados por profundidade (x + y) ---
     type DrawItem = { depth: number; fn: () => void };
     const items: DrawItem[] = [];
-    const push = (x: number, y: number, fn: () => void) => items.push({ depth: x + y, fn });
+    const push = (x: number, y: number, fn: () => void) => {
+      // Só entra na fila (e na ordenação por profundidade) o que está
+      // dentro da câmera com margem para construções altas e rótulos.
+      const p = S(x, y);
+      if (p.x < -340 || p.x > w + 340 || p.y < -380 || p.y > h + 180) return;
+      items.push({ depth: x + y, fn });
+    };
 
     const drawCacto = (x: number, y: number, s: number) => {
       const p = S(x, y);
@@ -3192,9 +3436,13 @@ export function EkGame({
         ctx.strokeStyle = "rgba(40,24,10,0.6)";
         ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.fillStyle = "#f4ead2";
         ctx.font = "bold 9.5px Georgia, serif";
         ctx.textAlign = "center";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = "#000000";
+        ctx.strokeText(text, dir > 0 ? 1 : -1, by + 11.5);
+        ctx.fillStyle = "#ffffff";
         ctx.fillText(text, dir > 0 ? 1 : -1, by + 11.5);
       };
       board(-64, "ESTACA-ZERO", 1);
@@ -3215,9 +3463,17 @@ export function EkGame({
       ctx.strokeStyle = "#c9971c";
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = "#f4ead2";
-      ctx.font = "bold 10px Georgia, serif";
       ctx.textAlign = "center";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#000000";
+      ctx.font = "bold 10px Georgia, serif";
+      ctx.lineWidth = 2.8;
+      ctx.strokeText("INSTITUTO", 0, -59);
+      ctx.font = "bold 8px Georgia, serif";
+      ctx.lineWidth = 2.4;
+      ctx.strokeText("GENEALÓGICO E HISTÓRICO", 0, -48);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px Georgia, serif";
       ctx.fillText("INSTITUTO", 0, -59);
       ctx.font = "bold 8px Georgia, serif";
       ctx.fillText("GENEALÓGICO E HISTÓRICO", 0, -48);
@@ -3249,9 +3505,11 @@ export function EkGame({
     push(806, 606, drawRoadSign);
     push(112, 972, drawInstitutoSign);
 
-    // A tropa: grupo da frente, cavaleiros, carros de jaula e a onça da
-    // varanda, todos examináveis e ordenados por profundidade.
-    {
+    // A tropa: grupo da frente, cavaleiros e carros de jaula, examináveis
+    // e ordenados por profundidade — mas só a partir da cena "A cavalgada
+    // passa" (Folheto II). Antes disso a estrada e a encruzilhada ficam
+    // normais, sem a tropa amontoada. A onça da varanda fica sempre.
+    if (cavalcadeRef.current) {
       const matinador1 = spotById("cavalgada-matinador-1");
       push(matinador1.x, matinador1.y, () => {
         drawMounted(matinador1.x, matinador1.y, "#5a3d24", 0.6, { flag: "primeira", scale: 0.94 });
@@ -3284,6 +3542,8 @@ export function EkGame({
         const spot = spotById(id);
         push(spot.x, spot.y, () => drawCageCart(spot, kind));
       }
+    }
+    {
       const varanda = spotById("onca-malhadada-varanda");
       push(varanda.x, varanda.y, () => drawVerandaJaguar(varanda));
     }
@@ -3311,7 +3571,10 @@ export function EkGame({
         push(fx, fy, () => drawObj(alongX ? "fenceB" : "fenceA", fx, fy, 0.92));
       }
     }
-    for (const prop of PROPS) push(prop.x, prop.y, () => drawObj(prop.kind, prop.x, prop.y, prop.s));
+    for (const prop of PROPS) {
+      if (prop.troop && !cavalcadeRef.current) continue;
+      push(prop.x, prop.y, () => drawObj(prop.kind, prop.x, prop.y, prop.s));
+    }
     // Varal da vila
     push(612, 912, () => {
       const a = S(556, 912);
@@ -3602,7 +3865,7 @@ export function EkGame({
       }
     });
 
-    // Quaderna
+    // Personagem do jogador
     push(st.x, st.y, () => {
       let anim = "stance";
       let frame = calm ? 0 : [0, 1, 2, 3, 2, 1][Math.floor(t * 1.6) % 6] ?? 0;
@@ -3626,8 +3889,8 @@ export function EkGame({
         ctx.lineWidth = 2.2;
         ctx.stroke();
       }
-      drawChar("quaderna", st.x, st.y, anim, dir, frame, 104 * zoom, 1, st.hurtT > 0.24);
-      label(st.x, st.y + 28, "Quaderna", "#e3b94e", 12.5, { prio: 0 });
+      drawChar(heroSheetKey(progressRef.current.heroAppearance), st.x, st.y, anim, dir, frame, 104 * zoom, 1, st.hurtT > 0.24);
+      label(st.x, st.y + 28, progressRef.current.heroName || "Viajante", "#e3b94e", 12.5, { prio: 0 });
     });
 
     items.sort((a, b) => a.depth - b.depth);
@@ -3676,11 +3939,17 @@ export function EkGame({
         ctx.stroke();
         ctx.restore();
       } else if (f.kind === "heal") {
-        ctx.fillStyle = `rgba(126,224,138,${1 - k})`;
         ctx.font = `bold ${22 * zoom}px Georgia, serif`;
         ctx.textAlign = "center";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 4 * zoom;
+        ctx.strokeStyle = `rgba(0,0,0,${0.95 * (1 - k)})`;
+        ctx.fillStyle = `rgba(255,255,255,${1 - k})`;
         for (let i = 0; i < 5; i++) {
-          ctx.fillText("+", p.x + Math.sin(i * 2.4 + t * 4) * 30 * zoom, p.y - (26 + k * 72 + i * 8) * zoom);
+          const hx = p.x + Math.sin(i * 2.4 + t * 4) * 30 * zoom;
+          const hy = p.y - (26 + k * 72 + i * 8) * zoom;
+          ctx.strokeText("+", hx, hy);
+          ctx.fillText("+", hx, hy);
         }
       } else {
         ctx.beginPath();
@@ -3713,9 +3982,14 @@ export function EkGame({
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
     }
-    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.78);
-    vig.addColorStop(0, "rgba(14,9,4,0)");
-    vig.addColorStop(1, night ? "rgba(8,8,20,0.42)" : "rgba(20,12,5,0.26)");
+    const vigKey = `${w}x${h}|${night ? 1 : 0}`;
+    if (vignetteRef.current.key !== vigKey || !vignetteRef.current.grad) {
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.78);
+      grad.addColorStop(0, "rgba(14,9,4,0)");
+      grad.addColorStop(1, night ? "rgba(8,8,20,0.42)" : "rgba(20,12,5,0.26)");
+      vignetteRef.current = { key: vigKey, grad };
+    }
+    const vig = vignetteRef.current.grad ?? "rgba(20,12,5,0.26)";
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
     if (st.hurtT > 0) {
@@ -3728,11 +4002,13 @@ export function EkGame({
       ctx.globalAlpha = Math.max(0, 1 - f.t / 1.15);
       ctx.font = `bold ${(f.big ? 23 : 17) * zoom}px Georgia, serif`;
       ctx.textAlign = "center";
-      ctx.lineWidth = 4.5;
-      ctx.strokeStyle = "rgba(24,14,6,0.85)";
+      // Número branco com borda preta proporcional ao tamanho.
+      ctx.lineJoin = "round";
+      ctx.lineWidth = (f.big ? 6 : 5) * zoom;
+      ctx.strokeStyle = "rgba(0,0,0,0.95)";
       const yy = p.y - f.t * 48 * zoom;
       ctx.strokeText(f.text, p.x, yy);
-      ctx.fillStyle = f.color;
+      ctx.fillStyle = "#ffffff";
       ctx.fillText(f.text, p.x, yy);
       ctx.globalAlpha = 1;
     }
@@ -3808,10 +4084,9 @@ export function EkGame({
     tapAt(x, y);
   }
 
-  const maxHp = maxHpFor(hud.level);
-  const maxMana = maxManaFor(hud.level);
+  const maxHp = maxHpFor(hud.level, progress.heroClass);
+  const maxMana = maxManaFor(hud.level, progress.heroClass);
   const xpNext = xpNextFor(hud.level);
-  const objDist = Math.round(Math.hypot(g.current.x - objective.x, g.current.y - objective.y) / 10);
 
   const skillBtn = (
     index: number, label: string, glyph: string, mana: number, cdMax: number, tone: string,
@@ -3820,13 +4095,13 @@ export function EkGame({
     return (
       <button
         type="button"
-        aria-label={`${label} (custa ${mana} de mana)`}
+        aria-label={`${label}${heroClass(progress.heroClass)?.skill.index === index ? " — habilidade inicial da sua classe" : ""} (custa ${mana} de mana)`}
         onClick={() => skill(index)}
         className="wood-btn relative flex h-14 w-14 shrink-0 flex-col items-center justify-center overflow-hidden rounded-full"
         style={{ "--wood-tone": tone } as React.CSSProperties}
       >
         <span aria-hidden="true" className="wood-glyph text-2xl font-bold leading-none">{glyph}</span>
-        <span aria-hidden="true" className="wood-label text-[9px] font-bold leading-tight">{mana} MP</span>
+        <span aria-hidden="true" className="wood-label text-[10px] font-bold leading-tight">{mana} MP</span>
         {cd > 0 && (
           <span
             aria-hidden="true"
@@ -3843,7 +4118,20 @@ export function EkGame({
     );
   };
 
-  const exploredCells = Array.from(g.current.explored);
+  // Células do minimapa memoizadas: só recalculam quando uma área nova
+  // é explorada, não a cada atualização do HUD.
+  const exploredRects = useMemo(() => Array.from(g.current.explored).map((cell) => {
+    const gx = cell % (WORLD_W / TILE);
+    const gy = Math.floor(cell / (WORLD_W / TILE));
+    const wx = gx * TILE + TILE / 2;
+    const wy = gy * TILE + TILE / 2;
+    const fill = Math.hypot(wx - 1175, wy - 125) < 225 ? "#3d3a34"
+      : distToPath(wx, wy) < 60 ? "#c8a869"
+      : Math.hypot(wx - VILA.x, wy - VILA.y) < 205 ? "#9a8f76" : "#7d6c42";
+    return <rect key={cell} x={gx * TILE} y={gy * TILE} width={TILE} height={TILE} fill={fill} />;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [hud.explored]);
+  const pathPoints = useMemo(() => PATH.map(([x, y]) => `${x},${y}`).join(" "), []);
   return (
     <div
       ref={wrapRef}
@@ -3854,22 +4142,24 @@ export function EkGame({
         ref={canvasRef}
         className="absolute inset-0 h-full w-full touch-none"
         role="img"
-        aria-label="Sertão isométrico: Cadeia de Taperoá, Taperoá, Gazeta, a Estranha Cavalgada na estrada de Estaca-Zero, Fazenda Onça Malhada, Pedra do Reino e furna escura. Toque no chão para andar, no inimigo para atacar, no loot para pegar e chegue perto da cavalgada para examinar."
+        aria-label={cavalcadeVisible
+          ? "Sertão isométrico: Cadeia de Taperoá, Taperoá, Gazeta, a Estranha Cavalgada na estrada de Estaca-Zero, Fazenda Onça Malhada, Pedra do Reino e furna escura. Toque no chão para andar, no inimigo para atacar, no loot para pegar e chegue perto da cavalgada para examinar."
+          : "Sertão isométrico: Cadeia de Taperoá, Taperoá, Gazeta, a estrada de Estaca-Zero, Fazenda Onça Malhada, Pedra do Reino e furna escura. Toque no chão para andar, no inimigo para atacar e no loot para pegar. A Estranha Cavalgada ainda não chegou: ela aparece na estrada quando a narrativa chegar na vez dela."}
         onPointerDown={onCanvasTap}
         onPointerMove={onCanvasHold}
       />
 
       {/* HUD superior esquerdo: retrato, nível, vida, mana, XP e ouro */}
       <div data-hud className="absolute left-2 top-2 z-30 flex items-start gap-2">
-        <div className="wood-frame relative h-14 w-12 shrink-0 overflow-hidden rounded-md bg-[#2050a0] sm:h-16 sm:w-14">
-          <img src={quadernaNeutro} alt="Quaderna" className="h-full w-full object-cover object-top [filter:saturate(1.12)_contrast(1.04)]" />
+        <div className="wood-frame relative h-14 w-12 shrink-0 overflow-hidden rounded-md bg-[#6b4a2a] sm:h-16 sm:w-14">
+          <img src={heroPortrait(progress.heroAppearance)} alt={progress.heroName || "Seu personagem"} className="h-full w-full object-cover object-top [filter:contrast(1.03)]" />
           <span className="absolute bottom-0 right-0 rounded-tl-md bg-[#a62b1f] px-1 text-[11px] font-bold leading-tight text-[#fdf3da]">
             {hud.level}
           </span>
         </div>
         <div className="wood-plank w-[138px] rounded-md px-2 py-1.5 sm:w-[222px]">
           <p className="flex items-baseline justify-between text-[11px] font-bold sm:text-[13px]">
-            <span>Quaderna · nível {hud.level}</span>
+            <span className="min-w-0 truncate">{progress.heroName || "Viajante"}{heroClass(progress.heroClass) ? ` · ${heroClass(progress.heroClass)?.label}` : ""} · nível {hud.level}</span>
             <span className="text-[#7e1f16]">{hud.gold} réis</span>
           </p>
           <div className="relative mt-0.5 h-[18px] overflow-hidden rounded border border-black/70 bg-black/60" role="img" aria-label={`Vida ${hud.hp} de ${maxHp}`}>
@@ -3902,41 +4192,33 @@ export function EkGame({
         </div>
       )}
 
-      {/* Minimapa com área explorada, relógio e rastreador de missão */}
+      {/* Minimapa com área explorada e selo da hora do dia, os dois com a
+          mesma largura (140px, o tamanho do selo com o rótulo mais longo,
+          "Entardecer"): o minimapa foi alargado só na horizontal, com a
+          altura de sempre e sem distorcer o conteúdo — o desenho do mundo
+          mantém a proporção (meet) e o fundo escuro preenche as laterais,
+          como área ainda não explorada. O indicador da missão saiu do HUD
+          porque os botões o sobrepunham; a missão segue no círculo dourado
+          do minimapa e no progresso salvo. */}
       <div data-hud className="absolute right-2 top-2 z-30 flex flex-col items-end gap-1.5">
         <svg
           viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
-          className="wood-frame h-[56px] w-[76px] rounded-md bg-[#241a10] sm:h-[76px] sm:w-[102px]"
+          preserveAspectRatio="xMidYMid meet"
+          className="wood-frame h-[56px] w-[140px] rounded-md bg-[#241a10] sm:h-[76px]"
           role="img"
           aria-label={`Minimapa do sertão, ${hud.explored} áreas exploradas, com sua posição e a missão`}
         >
-          {exploredCells.map((cell) => {
-            const gx = cell % (WORLD_W / TILE);
-            const gy = Math.floor(cell / (WORLD_W / TILE));
-            const wx = gx * TILE + TILE / 2;
-            const wy = gy * TILE + TILE / 2;
-            const fill = Math.hypot(wx - 1175, wy - 125) < 225 ? "#3d3a34"
-              : distToPath(wx, wy) < 60 ? "#c8a869"
-              : Math.hypot(wx - VILA.x, wy - VILA.y) < 205 ? "#9a8f76" : "#7d6c42";
-            return <rect key={cell} x={gx * TILE} y={gy * TILE} width={TILE} height={TILE} fill={fill} />;
-          })}
-          <polyline points={PATH.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="#a62b1f" strokeWidth="20" strokeDasharray="52 40" opacity="0.75" />
+          {exploredRects}
+          <polyline points={pathPoints} fill="none" stroke="#a62b1f" strokeWidth="20" strokeDasharray="52 40" opacity="0.75" />
           {Object.values(WORLD_PLACES).map((p) => (
             <circle key={p.label} cx={p.x} cy={p.y} r="30" fill="#2c5a8a" stroke="#fdf3da" strokeWidth="11" />
           ))}
           <circle cx={objective.x} cy={objective.y} r="54" fill="none" stroke="#e3b94e" strokeWidth="22" />
           <circle cx={g.current.x} cy={g.current.y} r="42" fill="#d84a3a" stroke="#fdf3da" strokeWidth="15" />
         </svg>
-        <p className="wood-plank rounded-md px-2 py-0.5 text-[12px] font-bold">
+        <p className="wood-plank w-[140px] whitespace-nowrap rounded-md px-2 py-0.5 text-center text-[12px] font-bold">
           <span aria-hidden="true">{hud.inFurna ? "🕯" : phase.night ? "☾" : "☀"}</span>{" "}
           {hud.inFurna ? "Furna escura" : `${phase.label} · ${clockLabel(hud.minutes)}`}
-        </p>
-        <p className="wood-plank max-w-[148px] rounded-md px-2 py-1 text-right text-[12px] font-bold leading-tight sm:max-w-[190px]">
-          <span className="block text-[#7e1f16]">{objectiveKicker}</span>
-          {objectiveTitle}
-          <span className="block font-normal italic">
-            {objective.label} · {objDist} passos
-          </span>
         </p>
       </div>
 
@@ -4005,7 +4287,7 @@ export function EkGame({
         // Poção e cura junto do botão de se mover.
         const sustain = (
           <div className="flex flex-col gap-2">
-            {skillBtn(1, "Reza de São Sebastião: cura vida", "✚", 16, 14, "#3f5a36")}
+            {(() => { const d = skillFor(progress.heroClass, 1); return skillBtn(1, `${d.name}: ${d.desc}`, d.glyph, d.mana, d.cd, d.tone); })()}
             <button
               type="button"
               aria-label={`Beber poção de vida (${hud.potions} na mochila)`}
@@ -4021,8 +4303,8 @@ export function EkGame({
         // Habilidades de ataque/buff junto do ataque normal.
         const skills = (
           <div className="flex flex-col items-center gap-2">
-            {skillBtn(0, "Verso Cortante: dano em área ao redor", "♪", 12, 6, "#1d4e89")}
-            {skillBtn(2, "Investida do Cavaleiro: avança e golpeia", "➤", 10, 8, "#8a5a1e")}
+            {(() => { const d = skillFor(progress.heroClass, 0); return skillBtn(0, `${d.name}: ${d.desc}`, d.glyph, d.mana, d.cd, d.tone); })()}
+            {(() => { const d = skillFor(progress.heroClass, 2); return skillBtn(2, `${d.name}: ${d.desc}`, d.glyph, d.mana, d.cd, d.tone); })()}
           </div>
         );
         const attackBtn = (
@@ -4035,7 +4317,7 @@ export function EkGame({
             style={{ "--wood-tone": "#a62b1f" } as React.CSSProperties}
           >
             <span aria-hidden="true" className="wood-glyph text-4xl font-bold leading-none">⚔</span>
-            <span aria-hidden="true" className="wood-label text-[10px] font-bold">ATACAR</span>
+            <span aria-hidden="true" className="wood-label text-[11px] font-bold">ATACAR</span>
           </button>
         );
         const moveCluster = (
@@ -4094,13 +4376,34 @@ export function EkGame({
             <p className="mt-2 max-h-[26dvh] overflow-y-auto leading-relaxed" style={{ fontSize: progress.fontSize, lineHeight: 1.5 }}>
               {dialogue.text}
             </p>
-            <button
-              type="button"
-              onClick={() => setDialogue(null)}
-              className="mt-2.5 w-full rounded-md bg-[#b3541e] px-4 py-2.5 text-lg font-bold text-[#fdf3da] shadow-[0_3px_10px_rgba(0,0,0,0.4)]"
-            >
-              Continuar
-            </button>
+            {dialogue.choices ? (
+              <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2" aria-label="Sua postura diante do relato de Quaderna">
+                {dialogue.choices.map((choice, i) => (
+                  <button
+                    key={choice.stance}
+                    type="button"
+                    onClick={() => chooseStance(choice)}
+                    className="flex items-start gap-2 border-2 border-[#14100c] bg-[#4a3319]/95 px-3 py-2 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)] active:bg-[#8a5a1e]"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[#14100c] bg-[#a62b1f] font-bold text-[#f4ead2]">
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold leading-snug">{choice.label}</span>
+                      <span className="block text-sm italic leading-snug">{choice.hint}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDialogue(null)}
+                className="mt-2.5 w-full rounded-md bg-[#b3541e] px-4 py-2.5 text-lg font-bold text-[#fdf3da] shadow-[0_3px_10px_rgba(0,0,0,0.4)]"
+              >
+                Continuar
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -4110,7 +4413,7 @@ export function EkGame({
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#14100c]/85 p-4">
           <div className="tapestry-bg arm-frame w-full max-w-md rounded-md px-5 py-5 text-center text-[#2a1e12]">
             <img src={brasao} alt="" className="mx-auto h-20 w-auto" />
-            <h2 className="mt-2 text-2xl font-bold">Quaderna caiu no sertão</h2>
+            <h2 className="mt-2 text-2xl font-bold">{progress.heroName ? `${progress.heroName} caiu no sertão` : "Você caiu no sertão"}</h2>
             <p className="mt-2 leading-relaxed" style={{ fontSize: progress.fontSize, lineHeight: 1.5 }}>
               O povo de Taperoá encontrou você caído na estrada e carregou seu corpo
               de volta, como quem carrega um folheto molhado. Você perde um décimo

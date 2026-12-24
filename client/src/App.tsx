@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { OneScreen, SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { OneScreen, SafeAreaTopScrim, useSpaceViewer } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import brasao from "./assets/brasao.png";
 import quadernaNeutro from "./assets/quaderna-neutro.png";
 import juizNeutro from "./assets/juiz-neutro.png";
 import cantadorNeutro from "./assets/cantador-neutro.png";
 import fazendeiroSprite from "./assets/fazendeiro.png";
-import { EkGame, CONVERSATION_TOTAL, maxHpFor, maxManaFor, xpNextFor, type WorldEvent } from "./EkGame";
+import { EkGame, CONVERSATION_TOTAL, heroPortrait, maxHpFor, maxManaFor, xpNextFor, type WorldEvent } from "./EkGame";
+import flareCangaceiro from "./assets/flare-cangaceiro.webp";
+import flareJagunco from "./assets/flare-jagunco.webp";
+import flareHeroAzul from "./assets/flare-hero-azul.webp";
+import flareHeroBurel from "./assets/flare-hero-burel.webp";
+import {
+  ATTR_KEYS, ATTR_LABELS, ATTR_NOTES, HERO_APPEARANCES, HERO_CLASSES,
+  HERO_ORIGINS, NAME_SUGGESTIONS, STANCE_LABELS, heroClass, heroOrigin,
+  skillFor, type AttrKey, type HeroAppearanceId, type HeroClassId,
+  type HeroOriginId,
+} from "./hero";
+
+const APPEARANCE_SHEET: Record<HeroAppearanceId, string> = {
+  couro: flareCangaceiro, encarnado: flareJagunco,
+  azul: flareHeroAzul, burel: flareHeroBurel,
+};
 
 type ArtKey =
   | "pedra"
@@ -59,7 +74,6 @@ const ENCARNADO = "#a62b1f";
 const PRETO = "#14100c";
 const MARFIM = "#f4ead2";
 const OCRE = "#c07a1e";
-const DOURADO = "#c9971c";
 const COURO = "#6b3f22";
 
 const METERS: { key: MeterKey; label: string; color: string; insignia: InsigniaKind }[] = [
@@ -104,33 +118,33 @@ const SCENES: Record<string, Scene> = {
     art: "inquerito",
     folheto: 0,
     paragraphs: [
-      "A sala da Cadeia de Taperoá cheira a papel velho e café frio. É aqui que você escreve e narra o inquérito. Do outro lado da mesa, o juiz-corregedor ajeita os óculos e olha para você como quem olha para uma conta que não fecha.",
-      "Você é Dom Pedro Dinis Ferreira-Quaderna: cronista-fidalgo, rapsodo-acadêmico e poeta-escrivão, membro do Instituto Genealógico e Histórico do Sertão do Cariri, criado na Fazenda Onça Malhada e entendido em heráldica e em onças. Segundo os autos, é também suspeito de coisas que nem os autos sabem explicar direito. A sua defesa é uma só: contar. Contar tudo, do começo, com a grandeza que os fatos merecem — e talvez um pouco mais.",
+      "A sala da Cadeia de Taperoá cheira a papel velho e café frio. É aqui que Dom Pedro Dinis Ferreira-Quaderna escreve e narra o inquérito — e é aqui que você, personagem novo nesta história, senta para escutar. Do outro lado da mesa, o juiz-corregedor ajeita os óculos e olha para Quaderna como quem olha para uma conta que não fecha.",
+      "Quaderna é cronista-fidalgo, rapsodo-acadêmico e poeta-escrivão, membro do Instituto Genealógico e Histórico do Sertão do Cariri, criado na Fazenda Onça Malhada e entendido em heráldica e em onças. Segundo os autos, é também suspeito de coisas que nem os autos sabem explicar direito. A defesa dele é uma só: contar. Contar tudo, do começo, com a grandeza que os fatos merecem — e talvez um pouco mais. A sua parte, daqui em diante, é andar o sertão e decidir o que fazer com esse relato.",
     ],
-    quote: { speaker: "O juiz", text: "Nome, profissão e ocupação. Sem floreio, se for capaz." },
+    quote: { speaker: "O juiz", text: "Nome, profissão e ocupação, Quaderna. Sem floreio, se for capaz." },
     choices: [
       {
-        label: "Apresentar-se com toda a pompa",
+        label: "Deixar Quaderna se apresentar com pompa",
         hint: "Títulos, brasões e uma reverência",
         effects: { fama: 2, loucura: 1 },
         consequence:
-          "Você enumera títulos que nenhum cartório registrou — cronista-fidalgo, rapsodo-acadêmico, poeta-escrivão do Instituto Genealógico e Histórico do Sertão do Cariri — com tanta convicção que o escrivão anota todos. O juiz suspira. A sala, porém, já está do seu lado.",
+          "Quaderna enumera títulos que nenhum cartório registrou — cronista-fidalgo, rapsodo-acadêmico, poeta-escrivão do Instituto Genealógico e Histórico do Sertão do Cariri — com tanta convicção que o escrivão anota todos. O juiz suspira. A sala, porém, já está do seu lado.",
         next: "inquerito-2",
       },
       {
-        label: "Responder como poeta humilde",
+        label: "Sugerir que ele responda como poeta humilde",
         hint: "Cabeça baixa, voz mansa",
         effects: { fe: 1, fama: 1 },
         consequence:
-          "«Sou um pobre cantador, meritíssimo, que só tem a viola e a fé.» O juiz amolece um grau. Poeta humilde costuma ser menos perigoso que fidalgo pomposo.",
+          "«Sou um pobre cantador, meritíssimo, que só tem a viola e a fé», diz Quaderna, seguindo seu conselho. O juiz amolece um grau. Poeta humilde costuma ser menos perigoso que fidalgo pomposo.",
         next: "inquerito-2",
       },
       {
-        label: "Devolver a pergunta ao juiz",
+        label: "Provocar: e o senhor, quem é para julgar?",
         hint: "E o senhor, quem é para me julgar?",
         effects: { culpa: 2, fama: 1 },
         consequence:
-          "O silêncio que se segue tem peso de pedra. O escrivão para de escrever. Você ganhou respeito na sala e perdeu pontos onde importava.",
+          "O silêncio que se segue tem peso de pedra. O escrivão para de escrever. Quaderna ganha respeito na sala — e você, fama de quem não baixa a cabeça.",
         next: "inquerito-2",
       },
     ],
@@ -836,6 +850,26 @@ const SCENES: Record<string, Scene> = {
   },
 };
 
+// Ordem narrativa das cenas. A Estranha Cavalgada só entra no mundo quando
+// chega a vez dela: a cena "A cavalgada passa" (Folheto II), depois da
+// noite na Onça Malhada. Antes disso há só a notícia dos cavaleiros e o
+// rastro na estrada — a tropa não fica plantada na encruzilhada desde o
+// começo. Quem já passou dessa etapa continua vendo a cavalgada; quem
+// ainda não chegou não a vê, mesmo que tenha examinado alguma figura dela
+// numa versão anterior — o exame fica registrado no progresso e vale
+// quando ela chegar, sem antecipar a tropa.
+const SCENE_ORDER: string[] = [
+  "inicio", "inquerito-1", "inquerito-2", "folheto1-1", "folheto1-2",
+  "folheto1-3", "juiz-1", "cavalgada-1", "cantoria-1", "cantoria-2",
+  "fazenda-1", "fazenda-2", "noite-1", "cavalgada-2", "pedra-1",
+  "pedra-2", "retorno-1", "inquerito-final-1", "inquerito-final-2",
+  "veredito",
+];
+function cavalcadeHasArrived(p: Progress): boolean {
+  const effectiveScene = p.pending?.next ?? p.sceneId;
+  return SCENE_ORDER.indexOf(effectiveScene) >= SCENE_ORDER.indexOf("cavalgada-2");
+}
+
 const FOLHETOS: string[] = [
   "Pequeno Cantar Acadêmico a Modo de Introdução",
   "O Caso da Estranha Cavalgada",
@@ -1194,6 +1228,50 @@ const PLACES: { id: string; label: string; x: number; y: number; insignia: Insig
   { id: "pedra", label: "Pedra do Reino", x: 87, y: 14, insignia: "pedra" },
 ];
 
+// Mapa-múndi da região do romance (carta armorial, sem escala): cidades
+// nomeadas e estradas-região ligando os lugares, com vilarejos, sítios,
+// fazendas, capelas e furnas como pontos menores. Nesta etapa só a
+// região de Taperoá é jogável; os demais lugares são destinos futuros,
+// marcados como ainda não abertos — sem fingir que já dá para ir.
+interface WorldPlace {
+  id: string; label: string; x: number; y: number;
+  kind: "cidade" | "pedra" | "vilarejo" | "fazenda" | "capela" | "furna" | "sitio";
+  insignia: InsigniaKind; playable: boolean; desc: string;
+}
+const WORLD_PLACES_MAP: WorldPlace[] = [
+  { id: "taperoa", label: "Taperoá", x: 27, y: 47, kind: "cidade", insignia: "cruz", playable: true,
+    desc: "Região jogável agora: vila, Cadeia onde Quaderna conta o relato, Gazeta, estrada de Estaca-Zero, Fazenda Onça Malhada, furna escura e a Pedra ao fundo. É aqui que sua história começa." },
+  { id: "pedra-reino", label: "Pedra do Reino", x: 50, y: 40, kind: "pedra", insignia: "pedra", playable: false,
+    desc: "No centro da carta, como no centro do relato de Quaderna: as duas torres de pedra onde ele jura que o Quinto Império há de nascer. Dá para chegar à Pedra pela região de Taperoá; a região própria dela ainda não abriu." },
+  { id: "belmonte", label: "São José do Belmonte", x: 46, y: 71, kind: "cidade", insignia: "sol", playable: false,
+    desc: "Cidade ao sul da Pedra, terra das pedras e das histórias de reino enterrado. Destino futuro: a estrada-região já está desenhada, mas a região ainda não abriu." },
+  { id: "carnauba", label: "Carnaúba", x: 67, y: 66, kind: "cidade", insignia: "passaro", playable: false,
+    desc: "Cidade a sudeste, de feira grande e cantoria, na estrada que desce para o mar. Destino futuro: ainda não aberto nesta etapa." },
+  { id: "recife", label: "Recife", x: 84, y: 41, kind: "cidade", insignia: "coroa", playable: false,
+    desc: "A capital, na beira do mar: jornal, porto e gente que acha o sertão uma história inventada. Destino futuro: ainda não aberto nesta etapa." },
+  { id: "estaca-zero", label: "Vila de Estaca-Zero", x: 36, y: 63, kind: "vilarejo", insignia: "cavalo", playable: false,
+    desc: "Vilarejo no fim da estrada que sai de Taperoá — por onde a Estranha Cavalgada passa quando chega a vez dela. O vilarejo em si ainda não abriu." },
+  { id: "onca-malhada", label: "Fazenda Onça Malhada", x: 19, y: 24, kind: "fazenda", insignia: "boi", playable: true,
+    desc: "Fazenda do tio e padrinho de Quaderna, dentro da região jogável de Taperoá: varanda, onça mansa solta e porteira." },
+  { id: "capela-caminho", label: "Capela Cruzeiro", x: 61, y: 47, kind: "capela", insignia: "cruz", playable: false,
+    desc: "Capela de beira de estrada a leste da Pedra, com cruzeiro, santo de barro e flores de papel. Ponto da região, ainda sem área própria." },
+  { id: "furna-escura", label: "Furna escura", x: 39, y: 22, kind: "furna", insignia: "lua", playable: true,
+    desc: "Boca de pedra ao norte da Onça Malhada, dentro da região de Taperoá: o escuro fecha em volta e as visagens moram lá." },
+  { id: "sitio-lajedo", label: "Sítio do Lajedo", x: 57, y: 56, kind: "sitio", insignia: "serpente", playable: false,
+    desc: "Sítio entre lajedos e macambiras, no caminho para Belmonte. Ponto futuro da região." },
+  { id: "sitio-acude", label: "Açude Velho", x: 18, y: 61, kind: "sitio", insignia: "boi", playable: false,
+    desc: "Açude velho a sudoeste de Taperoá, espelho de céu no meio da caatinga. Ponto futuro da região." },
+];
+const WORLD_ROADS: string[] = [
+  // Estradas-região pontilhadas, como na carta de referência:
+  // Taperoá–Pedra–Recife, Pedra–Belmonte–Carnaúba–Recife e
+  // Taperoá–Estaca-Zero–Belmonte.
+  "M27 47 Q38 40 50 40 Q68 38 84 41",
+  "M50 40 Q48 58 46 71 Q56 70 67 66 Q78 55 84 41",
+  "M27 47 Q31 56 36 63 Q41 68 46 71",
+  "M23 29 Q25 38 27 47",
+];
+
 // Quem aparece na cavalgada, quem é só mencionado e os lugares e termos
 // da lista de aparências. Personagem sem roupa descrita entra pelo papel.
 const CAVALCADE_PEOPLE: [string, string][] = [
@@ -1272,6 +1350,31 @@ export function App() {
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [saveNote, setSaveNote] = useState("");
   const [session, setSession] = useState(0);
+  // Entrada do jogo: tela inicial (continuar ou começar de novo),
+  // criação de personagem e o jogo em si. Quem já tem progresso entra
+  // nele sem perder nada; a criação vale para jogo novo — ou, no modo
+  // "adopt", para dar nome e classe a um progresso antigo mantendo tudo.
+  const [entry, setEntry] = useState<"title" | "create" | "game">("title");
+  const [createMode, setCreateMode] = useState<"new" | "adopt">("new");
+  const [heroNameInput, setHeroNameInput] = useState("");
+  const [heroNameError, setHeroNameError] = useState("");
+  const [nameSuggestion, setNameSuggestion] = useState(0);
+  const [draftClass, setDraftClass] = useState<HeroClassId>("cantador");
+  const [draftAppearance, setDraftAppearance] = useState<HeroAppearanceId>("encarnado");
+  const [draftOrigin, setDraftOrigin] = useState<HeroOriginId>("taperoa");
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmLegacy, setConfirmLegacy] = useState(false);
+  // Progresso separado por pessoa: o estado da tela é sempre o slot de
+  // quem está jogando; o progresso antigo compartilhado vem à parte,
+  // guardado, e continuar dele copia o estado para o slot da pessoa
+  // sem apagar nem sobrescrever o original.
+  const viewer = useSpaceViewer();
+  const legacy = query.data?.legacy ?? null;
+  const legacyStarted = legacy !== null && legacy.progress.sceneId !== "inicio";
+  const playerLabel =
+    viewer?.you.name || query.data?.playerName ||
+    (viewer?.you.owner ? viewer.host.name : null) || "você";
+  const [mapSelected, setMapSelected] = useState<string>("taperoa");
   const stateRef = useRef<Progress | null>(null);
   stateRef.current = state;
 
@@ -1281,7 +1384,7 @@ export function App() {
 
   const save = useMutation({
     mutationFn: (p: Progress) => api.saveProgress(p),
-    onSuccess: () => setSaveNote("Progresso salvo"),
+    onSuccess: () => setSaveNote("Seu progresso salvo"),
     onError: () => setSaveNote("Não foi possível salvar agora; o jogo continua nesta tela."),
   });
   const reset = useMutation({
@@ -1291,6 +1394,7 @@ export function App() {
       setConfirmRestart(false);
       setPanel("none");
       setSaveNote("");
+      setEntry("title");
       setSession((s) => s + 1);
     },
     onError: () => setSaveNote("Não foi possível recomeçar agora."),
@@ -1309,6 +1413,34 @@ export function App() {
   const currentStep: Step | undefined = steps[stepIndex];
   const dialogueOpen = started && state?.mode === "vn";
 
+  // Salvamento com debounce: rajadas (loot, combate, posição) viram uma
+  // gravação só; o estado na tela atualiza na hora e o pendente é
+  // gravado ao esconder/fechar a página, sem perder progresso.
+  const pendingSaveRef = useRef<Progress | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveMutateRef = useRef(save.mutate);
+  saveMutateRef.current = save.mutate;
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        saveMutateRef.current(pending);
+      }
+    };
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
   function persist(next: Progress) {
     const clean: Progress = {
       ...next,
@@ -1317,23 +1449,89 @@ export function App() {
       dayMinutes: ((Math.floor(next.dayMinutes) % 1440) + 1440) % 1440,
     };
     setState(clean);
-    save.mutate(clean);
+    pendingSaveRef.current = clean;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        saveMutateRef.current(pending);
+      }
+    }, 600);
   }
   function appendHistory(base: Progress, entries: { speaker: string; text: string }[]) {
     return [...base.history, ...entries].slice(-300);
   }
-  function startGame(atInquiry: boolean) {
-    if (!state) return;
+  function openCreation(mode: "new" | "adopt") {
+    setCreateMode(mode);
+    setConfirmReplace(false);
+    setHeroNameError("");
+    if (mode === "adopt" && state?.heroName) setHeroNameInput(state.heroName);
+    setPanel("none");
+    setEntry("create");
+  }
+  function continueLegacy() {
+    if (!legacy || !state) return;
+    if (started && !confirmLegacy) {
+      setConfirmLegacy(true);
+      return;
+    }
+    setConfirmLegacy(false);
     setSession((s) => s + 1);
+    setEntry("game");
+    setSaveNote("Progresso guardado copiado para o seu slot; o original continua guardado.");
+    persist({ ...legacy.progress, fontSize: state.fontSize });
+  }
+  function confirmCreation() {
+    if (!state) return;
+    const name = heroNameInput.trim();
+    if (!name) {
+      setHeroNameError("Dê um nome ao personagem para começar.");
+      return;
+    }
+    const cls = heroClass(draftClass);
+    const origin = heroOrigin(draftOrigin);
+    if (!cls || !origin) return;
+    if (createMode === "new" && started && !confirmReplace) {
+      setConfirmReplace(true);
+      return;
+    }
+    setSession((s) => s + 1);
+    setEntry("game");
+    if (createMode === "adopt") {
+      // Dá identidade ao progresso existente sem apagar nada dele.
+      persist({
+        ...state,
+        heroName: name, heroClass: draftClass,
+        heroAppearance: draftAppearance, heroOrigin: draftOrigin,
+        heroCreated: true,
+        inventory: state.inventory.includes(cls.startingItem)
+          ? state.inventory : [...state.inventory, cls.startingItem].slice(0, 20),
+        hp: Math.min(Math.max(1, state.hp), maxHpFor(state.level, draftClass)),
+        mana: Math.min(state.mana, maxManaFor(state.level, draftClass)),
+      });
+      return;
+    }
+    const meters = { fama: 2, loucura: 2, fe: 2, culpa: 2 };
+    meters[origin.meter] += 1;
     persist({
-      ...state,
-      mode: atInquiry ? "vn" : "world",
-      sceneId: "inquerito-1",
-      dialogueStep: 0,
-      pending: null,
-      worldX: atInquiry ? 300 : 500,
-      worldY: atInquiry ? 1010 : 880,
-      visited: Array.from(new Set([...state.visited, atInquiry ? "inquerito" : "vila"])),
+      ...state, ...meters,
+      sceneId: "inquerito-1", mode: "world",
+      inventory: [cls.startingItem], visited: ["vila"], completed: [],
+      choicesMade: 0, verdict: null, dialogueStep: 0, pending: null,
+      history: [{
+        speaker: "Começo da história",
+        text: `${name}, ${cls.label.toLowerCase()} — ${origin.label.toLowerCase()} — chega a Taperoá ouvindo falar de um réu que conta, sob inquérito, a passagem de uma cavalgada estranha e o nascimento de um reino na pedra. Na porta da Cadeia, Quaderna espera quem queira escutar.`,
+      }],
+      worldX: 500, worldY: 880, mounted: false, dayMinutes: 480,
+      collected: [], talked: [],
+      level: 1, xp: 0, gold: 25,
+      hp: maxHpFor(1, draftClass), mana: maxManaFor(1, draftClass),
+      potions: 2, defeated: [], explored: [],
+      heroName: name, heroClass: draftClass,
+      heroAppearance: draftAppearance, heroOrigin: draftOrigin,
+      heroCreated: true, quadernaStance: "",
     });
   }
   function saveWorld(patch: Partial<Progress>) {
@@ -1357,6 +1555,7 @@ export function App() {
       defeated: event.clearDefeated ? [] : current.defeated,
       inventory: event.gainItem && !current.inventory.includes(event.gainItem)
         ? [...current.inventory, event.gainItem] : current.inventory,
+      quadernaStance: event.quadernaStance ?? current.quadernaStance,
     });
   }
   function advance() {
@@ -1371,7 +1570,7 @@ export function App() {
         dialogueStep: 0,
         pending: null,
         history: appendHistory(state, [
-          { speaker: "Escolha de Quaderna", text: pending.choiceLabel },
+          { speaker: "Sua escolha diante do relato", text: pending.choiceLabel },
           { speaker: "Quaderna conta", text: pending.text },
         ]),
         visited: nextScene ? Array.from(new Set([...state.visited, nextScene.location])) : state.visited,
@@ -1431,7 +1630,7 @@ export function App() {
 
   if (query.isPending || state === null) {
     return (
-      <div className="min-h-screen bg-[#14100c] px-4 py-10 text-center text-[#f4ead2]">
+      <div className="game-text min-h-screen bg-[#14100c] px-4 py-10 text-center text-[#ffffff]">
         <SafeAreaTopScrim backgroundColor="#14100c" />
         <ArmorialBand />
         <img src={brasao} alt="" className="mx-auto mt-8 h-44 w-auto" />
@@ -1442,7 +1641,7 @@ export function App() {
   }
   if (query.error) {
     return (
-      <div className="min-h-screen bg-[#14100c] px-4 py-10 text-center text-[#f4ead2]">
+      <div className="game-text min-h-screen bg-[#14100c] px-4 py-10 text-center text-[#ffffff]">
         <SafeAreaTopScrim backgroundColor="#14100c" />
         <ArmorialBand />
         <img src={brasao} alt="" className="mx-auto mt-8 h-44 w-auto" />
@@ -1456,28 +1655,52 @@ export function App() {
   }
 
   const objectiveScene = pending ? SCENES[pending.next] : scene;
+  const cavalcadeVisible = cavalcadeHasArrived(state);
   const currentLocation = state.sceneId === "inicio" ? "vila" : state.sceneId === "veredito" ? "inquerito" : (scene?.location ?? "vila");
   const weapon = state.inventory.includes("Punhal do avô") ? "Punhal do avô" : state.inventory.includes("Punhal fino") ? "Punhal fino" : state.inventory.includes("Viola de cantoria") ? "Viola de cantoria" : "Palavra e punho";
-  const armorName = state.inventory.includes("Fita azul") ? "Fita azul do Cordão" : state.inventory.includes("Fita encarnada") ? "Fita encarnada do Cordão" : "Roupa de poeta";
-  const damage = 8 + state.level * 2 + (weapon === "Punhal do avô" ? 7 : weapon === "Punhal fino" ? 5 : weapon === "Viola de cantoria" ? 3 : 0) + Math.floor(state.fama / 2);
-  const attributes: { label: string; value: number; note: string }[] = [
-    { label: "Força", value: 5 + state.level + Math.floor(state.fama / 3), note: "dano corpo a corpo" },
-    { label: "Agilidade", value: 5 + state.level, note: "velocidade e crítico" },
-    { label: "Vigor", value: 5 + state.level + Math.floor(state.fe / 3), note: "vida máxima" },
-    { label: "Intelecto", value: 5 + state.loucura, note: "mana e versos" },
-    { label: "Personalidade", value: 5 + state.fama, note: "diálogos e fama" },
-    { label: "Fé", value: 5 + state.fe, note: "reza e proteção" },
-  ];
+  const myClass = heroClass(state.heroClass);
+  const myOrigin = heroOrigin(state.heroOrigin);
+  const armorName = state.inventory.includes("Fita azul") ? "Fita azul do Cordão" : state.inventory.includes("Fita encarnada") ? "Fita encarnada do Cordão"
+    : (HERO_APPEARANCES.find((a) => a.id === state.heroAppearance)?.label ?? "Roupa de estrada e chapéu de couro");
+  const damage = 8 + state.level * 2 + (myClass?.damageBonus ?? 0) + (weapon === "Punhal do avô" ? 7 : weapon === "Punhal fino" ? 5 : weapon === "Viola de cantoria" ? 3 : 0) + Math.floor(state.fama / 2);
+  const attrGrowth: Record<AttrKey, number> = {
+    forca: state.level - 1 + Math.floor(state.fama / 3),
+    agilidade: state.level - 1,
+    vigor: state.level - 1 + Math.floor(state.fe / 3),
+    intelecto: Math.floor(state.loucura / 2),
+    personalidade: Math.floor(state.fama / 2),
+    fe: Math.floor(state.fe / 2),
+  };
+  const attributes: { label: string; value: number; note: string }[] = ATTR_KEYS.map((key) => ({
+    label: ATTR_LABELS[key],
+    value: (myClass?.attrs[key] ?? 5) + (myOrigin?.attr === key ? 1 : 0) + attrGrowth[key],
+    note: ATTR_NOTES[key],
+  }));
+  const draftCls = heroClass(draftClass);
+  const draftOrg = heroOrigin(draftOrigin);
+  const selectedPlace = WORLD_PLACES_MAP.find((place) => place.id === mapSelected) ?? WORLD_PLACES_MAP[0]!;
+  // Abas como plaquinhas de arte popular nordestina (referência do Suco
+  // Tang): fundo terracota pintado, sol e mandacaru desenhados simples
+  // nos cantos e borda branca tracejada tipo bordado ao redor (.stitched-tab).
   const panelButton = (key: Panel, label: string, insignia: InsigniaKind, tone: string) => (
     <button
       key={key}
       type="button"
       aria-pressed={panel === key}
       onClick={() => setPanel(panel === key ? "none" : key)}
-      className="banner-clip flex flex-col items-center gap-0.5 whitespace-nowrap px-0.5 pb-2 pt-1.5 text-[11px] font-bold leading-tight tracking-tight phone-landscape:pb-1 phone-landscape:pt-1 phone-landscape:text-[10px]"
-      style={{ backgroundColor: panel === key ? DOURADO : tone, color: panel === key ? PRETO : MARFIM }}
+      className="stitched-tab flex flex-col items-center gap-0.5 whitespace-nowrap px-0.5 pb-2 pt-1.5 text-[11px] font-bold leading-tight tracking-tight phone-landscape:pb-1.5 phone-landscape:pt-1 phone-landscape:text-[10px]"
+      style={{ "--tab-tone": tone } as React.CSSProperties}
     >
-      <Insignia kind={insignia} className="h-5 w-5 phone-landscape:h-4 phone-landscape:w-4" />
+      {/* Desenho simples do sertão nos cantos da plaquinha */}
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="absolute right-1.5 top-1 h-3.5 w-3.5 opacity-90 phone-landscape:h-3 phone-landscape:w-3">
+        <circle cx="12" cy="12" r="4.6" fill="#f2c14e" stroke="#fff7e8" strokeWidth="1.4" />
+        <path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M19.4 4.6l-2.1 2.1M6.7 17.3l-2.1 2.1" stroke="#fff7e8" strokeWidth="1.7" strokeLinecap="round" fill="none" />
+      </svg>
+      <svg viewBox="0 0 20 28" aria-hidden="true" focusable="false" className="absolute bottom-1 left-1.5 h-4.5 w-3.5 opacity-85 phone-landscape:h-4">
+        <path d="M10 27V9M10 15H5.5a2.5 2.5 0 0 1-2.5-2.5V8M10 18h4.5A2.5 2.5 0 0 0 17 15.5V11" stroke="#fff7e8" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+        <path d="M3 27h14" stroke="#fff7e8" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      <Insignia kind={insignia} className="h-5 w-5 text-[#fff7e8] drop-shadow-[0_1px_1px_rgba(46,20,5,0.8)] phone-landscape:h-4 phone-landscape:w-4" />
       {label}
     </button>
   );
@@ -1498,8 +1721,8 @@ export function App() {
             <p className="banner-clip flex min-w-0 flex-1 items-center gap-2 bg-[#173f7a] py-2 pl-3 pr-6 text-[13px] font-bold leading-tight tracking-wide text-[#f4ead2] sm:text-[15px] phone-landscape:py-1">
               <Insignia kind="sol" className="h-5 w-5 shrink-0 text-[#e3b94e] sm:h-6 sm:w-6" />
               <span className="min-w-0">
-                {!started
-                  ? "Romance d'A Pedra do Reino — RPG de ação"
+                {entry !== "game"
+                  ? "Romance d'A Pedra do Reino — mundo aberto armorial"
                   : verdict && dialogueOpen
                     ? "Veredito parcial"
                     : objectiveScene
@@ -1540,7 +1763,8 @@ export function App() {
               objectivePlace={objectiveScene?.location ?? "vila"}
               objectiveTitle={verdict ? "Explorar o sertão livremente" : (objectiveScene?.title ?? "Continuar a história")}
               objectiveKicker={verdict ? "Missão cumprida" : (objectiveScene?.kicker ?? "Missão")}
-              paused={!started || dialogueOpen || panel !== "none"}
+              cavalcadeVisible={cavalcadeVisible}
+              paused={entry !== "game" || dialogueOpen || panel !== "none"}
               controlsSide={controlsSide}
               onSaveWorld={saveWorld}
               onEvent={applyWorldEvent}
@@ -1550,54 +1774,263 @@ export function App() {
               }}
             />
 
-            {/* Tela inicial */}
-            {!started && (
-              <div className="absolute inset-0 z-40 overflow-y-auto bg-[#14100c]/72 px-4 py-5">
-                <div className="mx-auto max-w-md text-center">
-                  <img src={brasao} alt="Brasão da Pedra do Reino: escudo azul e encarnado com sol, lua e as duas torres de pedra" className="mx-auto h-24 w-auto drop-shadow-[0_6px_10px_rgba(0,0,0,0.8)]" />
-                  <p className="mt-1 font-bold tracking-[0.22em] text-[#e3b94e] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">ROMANCE D'A PEDRA DO REINO</p>
-                  <h1 className="mx-auto mt-1 bg-[#a62b1f]/95 px-4 py-1.5 text-[30px] font-bold leading-tight text-[#f4ead2] shadow-lg [clip-path:polygon(0_0,100%_0,calc(100%-16px)_50%,100%_100%,0_100%,16px_50%)]">
-                    O Inquérito de Quaderna
+            {/* Tela inicial: continuar o progresso ou começar com
+                personagem novo. Quaderna virou NPC; quem joga é você. */}
+            {entry === "title" && (
+              <div className="absolute inset-0 z-40 overflow-y-auto bg-[#14100c]/78 px-4 py-5 phone-landscape:px-3 phone-landscape:py-2">
+                <div className="mx-auto max-w-md text-center phone-landscape:grid phone-landscape:max-w-3xl phone-landscape:grid-cols-[1fr_290px] phone-landscape:items-center phone-landscape:gap-4 phone-landscape:text-left">
+                  <div>
+                  <img src={brasao} alt="Brasão da Pedra do Reino: escudo azul e encarnado com sol, lua e as duas torres de pedra" className="mx-auto h-24 w-auto drop-shadow-[0_6px_10px_rgba(0,0,0,0.8)] phone-landscape:mx-0 phone-landscape:h-9" />
+                  <p className="mt-1 font-bold tracking-[0.22em] text-[#e3b94e] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] phone-landscape:hidden">ROMANCE D'A PEDRA DO REINO</p>
+                  <h1 className="mx-auto mt-1 bg-[#a62b1f]/95 px-4 py-1.5 text-[30px] font-bold leading-tight text-[#f4ead2] shadow-lg [clip-path:polygon(0_0,100%_0,calc(100%-16px)_50%,100%_100%,0_100%,16px_50%)] phone-landscape:text-[22px]">
+                    O Reino e o Relato
                   </h1>
-                  <p className="mt-1.5 italic text-[#f4ead2] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    RPG de ação isométrico armorial — Folhetos I e II
+                  <p className="mt-1.5 italic text-[#f4ead2] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] phone-landscape:hidden">
+                    RPG de mundo aberto armorial — crie seu personagem, ouça Quaderna e ande o sertão
                   </p>
-                  <div className="tapestry-bg arm-frame mt-3 px-4 py-3 text-left text-[#1c150e]">
-                    <p className="leading-relaxed" style={{ fontSize: state.fontSize, lineHeight: 1.5 }}>
-                      Você é <strong>Dom Pedro Dinis Ferreira-Quaderna</strong>,
-                      cronista-fidalgo e poeta-escrivão de Taperoá, no Sertão do
-                      Cariri. Explore a estrada de Estaca-Zero, examine de perto a
-                      Estranha Cavalgada — matinadores, Frei Simão, cavaleiros de
-                      couro e jaulas de onças e pavões —, lute contra cangaceiros,
-                      onças e visagens, suba de nível, complete missões e conte sua
-                      versão dos fatos na Cadeia de Taperoá. Suas escolhas mexem
-                      em <strong>Fama</strong>, <strong>Loucura</strong>, <strong>Fé</strong> e <strong>Culpa</strong> —
-                      e decidem o veredito.
+                  <div className="tapestry-bg arm-frame mt-3 px-4 py-3 text-left phone-landscape:mt-2 phone-landscape:px-3 phone-landscape:py-2">
+                    <p className="leading-relaxed" style={{ fontSize: Math.min(state.fontSize, 15), lineHeight: 1.4 }}>
+                      Você <strong>não é Quaderna</strong>. Você é um personagem novo do
+                      sertão — cangaceiro, cantador, beato ou decifrador — que chega a
+                      Taperoá enquanto <strong>Dom Pedro Dinis Ferreira-Quaderna</strong>,
+                      preso na Cadeia, conta sob inquérito a passagem da Estranha
+                      Cavalgada e prega o nascimento do Quinto Império na Pedra do
+                      Reino. Acredite, investigue, ajude ou desmascare: suas escolhas
+                      mexem em <strong>Fama</strong>, <strong>Loucura</strong>, <strong>Fé</strong> e <strong>Culpa</strong>,
+                      a sua reputação no sertão.
                     </p>
-                    <ul className="mt-2 space-y-1 text-[15px] leading-snug">
-                      <li><strong>Horizontal:</strong> o jogo já abre deitado — vire o celular deitado para jogar na horizontal.</li>
-                      <li><strong>Andar:</strong> joystick de madeira, com poção ⚗ e cura ✚ ao lado; ou toque no chão / WASD.</li>
-                      <li><strong>Lutar:</strong> botão ⚔, com Verso Cortante ♪ e Investida ➤ ao lado; ou toque no inimigo / Espaço.</li>
-                      <li><strong>Botões:</strong> toque em ⇄ Lados no topo, ou nos Ajustes, para inverter o lado dos botões principais.</li>
-                      <li><strong>Missão:</strong> siga o escudo encarnado com “!” no mapa.</li>
-                      <li><strong>Descansar:</strong> em Taperoá, para curar e fazer os perigos voltarem.</li>
-                      <li><strong>Examinar:</strong> chegue perto da cavalgada, das jaulas e das pessoas e toque no botão que aparece.</li>
+                    <ul className="mt-2 space-y-1 text-[15px] leading-snug phone-landscape:hidden">
+                      <li><strong>Mapa-múndi:</strong> Taperoá é a região jogável agora; Pedra do Reino no centro, São José do Belmonte, Carnaúba e Recife já estão na carta como destinos futuros.</li>
+                      <li><strong>Horizontal:</strong> o jogo já abre deitado — vire o celular deitado para jogar.</li>
+                      <li><strong>Andar e lutar:</strong> joystick de madeira, botão ⚔ e a habilidade inicial da sua classe nos botões de ação.</li>
+                      <li><strong>Cavalgada:</strong> a tropa só entra na estrada quando o relato chegar na vez dela.</li>
                     </ul>
-                    <p className="mt-2 text-sm text-[#66563f]">
+                    <p className="mt-2 text-sm phone-landscape:hidden">
                       Protótipo pessoal de fã, para uso privado, inspirado em{" "}
                       <em>Romance d'A Pedra do Reino</em>, de Ariano Suassuna. Sem afiliação
                       com o autor, herdeiros ou editora. Textos e ilustrações originais; do
                       livro usam-se apenas títulos de folhetos e nomes de personagens.
                     </p>
                   </div>
-                  <button type="button" onClick={() => startGame(false)} className="banner-clip mt-3 flex w-full items-center justify-center gap-2 bg-[#a62b1f] px-4 py-3 text-xl font-bold text-[#f4ead2] shadow-lg">
-                    <Insignia kind="cavalo" className="h-7 w-7 text-[#e3b94e]" />
-                    Começar em Taperoá
-                    <Insignia kind="sol" className="h-7 w-7 text-[#e3b94e]" />
+                  </div>
+                  <div className="phone-landscape:self-center">
+                  {started ? (
+                    <>
+                      <button type="button" onClick={() => setEntry("game")} className="banner-clip mt-3 flex w-full items-center justify-center gap-2 bg-[#a62b1f] px-4 py-3 text-xl font-bold text-[#f4ead2] shadow-lg phone-landscape:mt-0 phone-landscape:py-2 phone-landscape:text-lg">
+                        <Insignia kind="cavalo" className="h-7 w-7 text-[#e3b94e]" />
+                        Continuar seu progresso{state.heroName ? ` como ${state.heroName}` : ""}
+                        <Insignia kind="sol" className="h-7 w-7 text-[#e3b94e]" />
+                      </button>
+                      <p className="mt-1.5 text-sm font-bold text-[#f4ead2] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] phone-landscape:mt-1 phone-landscape:text-[13px] phone-landscape:leading-tight">
+                        Progresso de {playerLabel} · nível {state.level} · {state.choicesMade} escolhas · missão: {objectiveScene ? `${objectiveScene.kicker} — ${objectiveScene.title}` : "explorar o sertão"}
+                        {state.heroCreated ? "" : " · personagem ainda sem nome e classe: dá para criar no painel Herói, sem perder o progresso"}
+                      </p>
+                      <button type="button" onClick={() => openCreation("new")} className="banner-clip mt-2 flex w-full items-center justify-center gap-2 bg-[#173f7a] px-4 py-2.5 text-lg font-bold text-[#f4ead2] shadow-lg phone-landscape:py-1.5 phone-landscape:text-base">
+                        <Insignia kind="coroa" className="h-6 w-6 text-[#e3b94e]" />
+                        Começar com personagem novo
+                      </button>
+                      <p className="mt-1 text-sm text-[#f4ead2]/90 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] phone-landscape:hidden">
+                        Cada pessoa tem seu progresso: começar de novo apaga só o seu, depois de confirmar. O do outro jogador e o antigo compartilhado guardado ficam intactos.
+                      </p>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => openCreation("new")} className="banner-clip mt-3 flex w-full items-center justify-center gap-2 bg-[#a62b1f] px-4 py-3 text-xl font-bold text-[#f4ead2] shadow-lg">
+                      <Insignia kind="cavalo" className="h-7 w-7 text-[#e3b94e]" />
+                      Criar personagem
+                      <Insignia kind="sol" className="h-7 w-7 text-[#e3b94e]" />
+                    </button>
+                  )}
+                  {legacyStarted && legacy && (
+                    <>
+                      <button type="button" onClick={continueLegacy} className="banner-clip mt-2 flex w-full items-center justify-center gap-2 bg-[#3f5a36] px-4 py-2.5 text-lg font-bold text-[#f4ead2] shadow-lg phone-landscape:py-1.5 phone-landscape:text-base">
+                        <Insignia kind="lua" className="h-6 w-6 text-[#e3b94e]" />
+                        {confirmLegacy ? "Sim, copiar o guardado para o meu slot" : "Continuar o progresso guardado"}
+                      </button>
+                      <p className="mt-1 text-sm font-bold text-[#f4ead2] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] phone-landscape:text-[13px] phone-landscape:leading-tight">
+                        {confirmLegacy
+                          ? "Isso substitui só o seu progresso atual. O guardado continua guardado, sem apagar."
+                          : `Antigo progresso compartilhado · nível ${legacy.progress.level}${legacy.progress.heroName ? ` · ${legacy.progress.heroName}` : ""} · ao continuar, ele é copiado para o seu slot e o original fica guardado.`}
+                      </p>
+                    </>
+                  )}
+                  <button type="button" onClick={() => setPanel("mapa")} className="banner-clip mt-2 flex w-full items-center justify-center gap-2 bg-[#6b3f22] px-4 py-2.5 text-lg font-bold text-[#f4ead2] shadow-lg phone-landscape:py-1.5 phone-landscape:text-base">
+                    <Insignia kind="pedra" className="h-6 w-6 text-[#e3b94e]" />
+                    Ver o mapa-múndi
                   </button>
-                  <button type="button" onClick={() => startGame(true)} className="banner-clip mt-2 flex w-full items-center justify-center gap-2 bg-[#173f7a] px-4 py-2.5 text-lg font-bold text-[#f4ead2] shadow-lg">
-                    <Insignia kind="coroa" className="h-6 w-6 text-[#e3b94e]" />
-                    Começar direto na Cadeia de Taperoá
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Criação de personagem: nome, aparência, classe, atributos,
+                habilidade inicial e origem. */}
+            {entry === "create" && draftCls && draftOrg && (
+              <div className="absolute inset-0 z-40 overflow-y-auto bg-[#14100c]/88 px-3 py-4">
+                <div className="mx-auto max-w-3xl">
+                  <h2 className="banner-clip bg-[#a62b1f] px-4 py-2 text-center text-2xl font-bold text-[#f4ead2] shadow-lg">
+                    {createMode === "adopt" ? "Dar nome e classe ao personagem" : "Criação de personagem"}
+                  </h2>
+                  <p className="mt-2 text-center font-bold text-[#f4ead2] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                    {createMode === "adopt"
+                      ? "Seu progresso continua o mesmo — nível, missões, mochila e reputação ficam. Só ganha nome, classe, aparência e origem. O progresso do outro jogador não é tocado."
+                      : "Quem chega a Taperoá para ouvir o relato de Quaderna?"}
+                  </p>
+
+                  <div className="tapestry-bg arm-frame mt-3 px-4 py-3">
+                    <label htmlFor="hero-name" className="font-bold">Nome do personagem</label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        id="hero-name"
+                        type="text"
+                        value={heroNameInput}
+                        maxLength={40}
+                        autoComplete="off"
+                        placeholder="Ex.: Zé do Lajedo"
+                        aria-invalid={heroNameError !== ""}
+                        aria-describedby={heroNameError ? "hero-name-error" : undefined}
+                        onChange={(e) => { setHeroNameInput(e.target.value); setHeroNameError(""); }}
+                        className="min-w-0 flex-1 border-2 border-[#14100c] bg-[#2a1c0e]/90 px-3 py-2 text-lg font-bold text-[#ffffff]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (nameSuggestion + 1) % NAME_SUGGESTIONS.length;
+                          setNameSuggestion(next);
+                          setHeroNameInput(NAME_SUGGESTIONS[next] ?? "");
+                          setHeroNameError("");
+                        }}
+                        className="wood-plank shrink-0 rounded-md px-3 py-2 font-bold"
+                      >
+                        Sugerir nome
+                      </button>
+                    </div>
+                    {heroNameError && (
+                      <p id="hero-name-error" role="alert" className="mt-1 font-bold text-[#ffb3a3]">{heroNameError}</p>
+                    )}
+
+                    <h3 className="mt-4 font-bold">Classe</h3>
+                    <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Escolher classe">
+                      {HERO_CLASSES.map((cls) => (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          aria-pressed={draftClass === cls.id}
+                          onClick={() => { setDraftClass(cls.id); setDraftAppearance(cls.defaultAppearance); }}
+                          className="border-2 border-[#14100c] bg-[#4a3319]/95 px-3 py-2.5 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)]"
+                          style={draftClass === cls.id ? { outline: "3px solid #e3b94e", outlineOffset: "2px" } : undefined}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="text-lg font-bold">{cls.label}</span>
+                            <span className="banner-clip bg-[#173f7a] py-0.5 pl-2.5 pr-5 text-sm font-bold text-[#f4ead2]">
+                              {cls.skill.glyph} {cls.skill.name}
+                            </span>
+                          </span>
+                          <span className="mt-1 block text-sm leading-snug">{cls.desc}</span>
+                          <span className="mt-1.5 block text-sm font-bold">
+                            {ATTR_KEYS.map((key) => `${ATTR_LABELS[key]} ${cls.attrs[key]}`).join(" · ")}
+                          </span>
+                          <span className="block text-sm italic">
+                            Habilidade inicial: {cls.skill.name} ({cls.skill.mana} de mana) — {cls.skill.desc} Começa com {cls.startingItem}.
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <h3 className="mt-4 font-bold">Aparência</h3>
+                    <div className="mt-1.5 flex gap-3">
+                      <div className="w-[92px] shrink-0 overflow-hidden border-[3px] border-[#14100c] bg-[#6b4a2a]">
+                        <img
+                          src={heroPortrait(draftAppearance)}
+                          alt={`Retrato da aparência escolhida: ${HERO_APPEARANCES.find((a) => a.id === draftAppearance)?.label ?? ""}`}
+                          className="h-[124px] w-full object-cover object-top"
+                        />
+                      </div>
+                      <div className="grid min-w-0 flex-1 grid-cols-2 gap-2" role="group" aria-label="Escolher aparência">
+                        {HERO_APPEARANCES.map((appearance) => (
+                          <button
+                            key={appearance.id}
+                            type="button"
+                            aria-pressed={draftAppearance === appearance.id}
+                            aria-label={`Aparência: ${appearance.label}. ${appearance.desc}`}
+                            onClick={() => setDraftAppearance(appearance.id)}
+                            className="flex items-center gap-2 border-2 border-[#14100c] bg-[#4a3319]/95 px-2 py-1.5 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)]"
+                            style={draftAppearance === appearance.id ? { outline: "3px solid #e3b94e", outlineOffset: "2px" } : undefined}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-14 w-11 shrink-0 bg-no-repeat"
+                              style={{
+                                backgroundImage: `url(${APPEARANCE_SHEET[appearance.id]})`,
+                                backgroundSize: "800% 4000%",
+                                backgroundPosition: "0% 15.4%",
+                              }}
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-sm font-bold leading-tight">{appearance.label}</span>
+                              <span className="block text-[13px] italic leading-tight">{appearance.desc}</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <h3 className="mt-4 font-bold">Origem</h3>
+                    <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Escolher origem">
+                      {HERO_ORIGINS.map((origin) => (
+                        <button
+                          key={origin.id}
+                          type="button"
+                          aria-pressed={draftOrigin === origin.id}
+                          onClick={() => setDraftOrigin(origin.id)}
+                          className="border-2 border-[#14100c] bg-[#4a3319]/95 px-3 py-2 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)]"
+                          style={draftOrigin === origin.id ? { outline: "3px solid #e3b94e", outlineOffset: "2px" } : undefined}
+                        >
+                          <span className="font-bold">{origin.label}</span>
+                          <span className="block text-sm leading-snug">{origin.desc}</span>
+                          <span className="block text-sm font-bold">{ATTR_LABELS[origin.attr]} +1 · {origin.meterLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <h3 className="mt-4 font-bold">Atributos de {heroNameInput.trim() || "seu personagem"} · {draftCls.label}</h3>
+                    <div className="mt-1.5 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                      {ATTR_KEYS.map((key) => (
+                        <div key={key} className="border-2 border-[#14100c] bg-[#3d2a15]/95 px-2 py-1.5 text-center">
+                          <p className="text-[12px] font-bold uppercase tracking-wide">{ATTR_LABELS[key]}</p>
+                          <p className="text-xl font-bold leading-tight">
+                            {draftCls.attrs[key] + (draftOrg.attr === key ? 1 : 0)}
+                          </p>
+                          <p className="text-[11px] italic leading-tight">{ATTR_NOTES[key]}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-sm font-bold">
+                      Vida {maxHpFor(1, draftClass)} · Mana {maxManaFor(1, draftClass)} · Habilidade inicial{" "}
+                      {draftCls.skill.glyph} {draftCls.skill.name} nos botões de ação · Item inicial: {draftCls.startingItem}
+                    </p>
+                  </div>
+
+                  {createMode === "new" && started && (
+                    <p role="alert" className="mt-3 border-2 border-[#e3b94e] bg-[#7e1f16]/95 px-3 py-2 text-center font-bold text-[#f4ead2]">
+                      {confirmReplace
+                        ? "Tem certeza? Só o seu progresso será apagado e o jogo começa do zero em Taperoá. O progresso do outro jogador e o antigo compartilhado guardado ficam intactos."
+                        : "Atenção: começar com personagem novo apaga só o seu progresso. O do outro jogador e o guardado não são tocados."}
+                    </p>
+                  )}
+                  <button type="button" onClick={confirmCreation} className="banner-clip mt-3 flex w-full items-center justify-center gap-2 bg-[#a62b1f] px-4 py-3 text-xl font-bold text-[#f4ead2] shadow-lg">
+                    <Insignia kind="sol" className="h-7 w-7 text-[#e3b94e]" />
+                    {createMode === "adopt"
+                      ? "Salvar personagem e voltar ao sertão"
+                      : confirmReplace
+                        ? "Sim, apagar o meu e começar em Taperoá"
+                        : "Começar em Taperoá"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setConfirmReplace(false); setEntry(started && createMode === "adopt" ? "game" : "title"); }}
+                    className="banner-clip mt-2 w-full bg-[#173f7a] px-4 py-2.5 text-lg font-bold text-[#f4ead2] shadow-lg"
+                  >
+                    Voltar
                   </button>
                 </div>
               </div>
@@ -1610,7 +2043,7 @@ export function App() {
                   <ArmorialBand />
                   <div className="flex gap-3 px-3.5 py-3 sm:px-4">
                     <div className="hidden w-[76px] shrink-0 sm:block">
-                      <div className="overflow-hidden border-[3px] border-[#14100c] bg-[#2050a0]">
+                      <div className="overflow-hidden border-[3px] border-[#14100c] bg-[#6b4a2a]">
                         <img
                           src={verdict ? juizNeutro : pending ? quadernaNeutro : (currentStep?.portrait ?? quadernaNeutro)}
                           alt=""
@@ -1624,13 +2057,13 @@ export function App() {
                           className="banner-clip inline-flex items-center gap-1.5 py-1 pl-3 pr-6 font-bold tracking-wide text-[#f4ead2]"
                           style={{ backgroundColor: verdict ? PRETO : pending ? AZUL : (currentStep?.tone ?? AZUL) }}
                         >
-                          {verdict ? `Veredito parcial — ${verdict.title}` : pending ? "Quaderna conta" : inChoices ? "O que Quaderna faz?" : (currentStep?.speaker ?? "")}
+                          {verdict ? `Veredito parcial — ${verdict.title}` : pending ? "Quaderna conta" : inChoices ? "O que você faz diante do relato?" : (currentStep?.speaker ?? "")}
                         </p>
                         {!verdict && (
                           <button
                             type="button"
                             onClick={() => persist({ ...state, mode: "world" })}
-                            className="shrink-0 border-2 border-[#14100c] bg-[#efe0c2] px-2 py-1 text-[13px] font-bold"
+                            className="shrink-0 border-2 border-[#14100c] bg-[#3d2a15]/95 px-2 py-1 text-[13px] font-bold"
                           >
                             Voltar ao sertão
                           </button>
@@ -1638,7 +2071,7 @@ export function App() {
                       </div>
                       {scene && !pending && !verdict && (
                         <p className="mt-1 text-sm font-bold italic text-[#7e1f16]">
-                          {scene.kicker} · {scene.locationLabel}
+                          {scene.kicker} · {scene.locationLabel} · relato de Quaderna — você escuta, pergunta e decide como agir
                         </p>
                       )}
                       {pending && (
@@ -1665,7 +2098,7 @@ export function App() {
                                 type="button"
                                 disabled={locked}
                                 onClick={() => choose(choice)}
-                                className={`flex w-full items-start gap-2.5 border-2 border-[#14100c] px-3 py-2 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)] ${locked ? "cursor-not-allowed bg-[#d8c49a] opacity-70" : "bg-[#f4ead2] active:bg-[#e3b94e]"}`}
+                                className={`flex w-full items-start gap-2.5 border-2 border-[#14100c] px-3 py-2 text-left shadow-[3px_3px_0_rgba(20,16,12,0.8)] ${locked ? "cursor-not-allowed bg-[#5a4630] opacity-70" : "bg-[#4a3319]/95 active:bg-[#8a5a1e]"}`}
                               >
                                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-[#14100c] bg-[#a62b1f] font-bold text-[#f4ead2]">
                                   {i + 1}
@@ -1710,10 +2143,10 @@ export function App() {
                   role="dialog"
                   aria-label={
                     panel === "personagem" ? "Personagem" : panel === "mochila" ? "Mochila e equipamento"
-                    : panel === "missoes" ? "Missões e folhetos" : panel === "mapa" ? "Mapa do sertão"
+                    : panel === "missoes" ? "Missões e folhetos" : panel === "mapa" ? "Mapa-múndi da região"
                     : panel === "diario" ? "Diário" : "Ajustes"
                   }
-                  className="tapestry-bg arm-frame relative flex w-full max-w-xl flex-col text-[#1c150e]"
+                  className="tapestry-bg arm-frame relative flex w-full max-w-xl flex-col text-[#1c150e] phone-landscape:max-w-3xl"
                 >
                   <Rosace className="pointer-events-none absolute -left-1 -top-1 z-10 h-9 w-9" />
                   <Rosace className="pointer-events-none absolute -right-1 -top-1 z-10 h-9 w-9" />
@@ -1722,8 +2155,8 @@ export function App() {
                       {panel === "personagem" && "Personagem"}
                       {panel === "mochila" && "Mochila e equipamento"}
                       {panel === "missoes" && "Missões e folhetos"}
-                      {panel === "mapa" && "Mapa do sertão"}
-                      {panel === "diario" && "Diário de Quaderna"}
+                      {panel === "mapa" && "Mapa-múndi da região"}
+                      {panel === "diario" && "Diário do sertão"}
                       {panel === "ajustes" && "Ajustes"}
                     </h2>
                     <button type="button" aria-label="Fechar painel" onClick={() => setPanel("none")} className="banner-clip min-w-11 shrink-0 whitespace-nowrap bg-[#a62b1f] py-1 pl-3 pr-5 font-bold text-[#f4ead2]">
@@ -1735,17 +2168,26 @@ export function App() {
                     {panel === "personagem" && (
                       <div>
                         <div className="flex items-center gap-3">
-                          <div className="w-[84px] shrink-0 overflow-hidden border-[3px] border-[#14100c] bg-[#2050a0]">
-                            <img src={quadernaNeutro} alt="Quaderna" className="h-[112px] w-full object-cover object-top" />
+                          <div className="w-[84px] shrink-0 overflow-hidden border-[3px] border-[#14100c] bg-[#6b4a2a]">
+                            <img src={heroPortrait(state.heroAppearance)} alt={state.heroName || "Seu personagem"} className="h-[112px] w-full object-cover object-top" />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-lg font-bold leading-tight">Dom Pedro Dinis Ferreira-Quaderna</p>
-                            <p className="italic text-[#66563f]">Cronista-fidalgo, rapsodo-acadêmico e poeta-escrivão; membro do Instituto Genealógico e Histórico do Sertão do Cariri, criado na Fazenda Onça Malhada</p>
+                            <p className="text-lg font-bold leading-tight">{state.heroName || "Viajante sem nome"}{myClass ? ` · ${myClass.label}` : ""}</p>
+                            <p className="italic text-[#66563f]">
+                              {myClass ? myClass.desc : "Progresso antigo, de antes da criação de personagem. Quaderna virou NPC na Cadeia; dê nome e classe a quem você joga, sem perder nada."}
+                              {myOrigin ? ` Origem: ${myOrigin.label}.` : ""}
+                              {state.quadernaStance ? ` ${STANCE_LABELS[state.quadernaStance]}.` : " Ainda não decidiu sua postura diante do relato de Quaderna — fale com ele na Cadeia."}
+                            </p>
+                            {!state.heroCreated && (
+                              <button type="button" onClick={() => openCreation("adopt")} className="banner-clip mt-2 bg-[#a62b1f] px-3 py-2 font-bold text-[#f4ead2]">
+                                Criar personagem (mantém o progresso)
+                              </button>
+                            )}
                             <p className="mt-1 font-bold">
                               Nível {state.level} · XP {state.xp}/{xpNextFor(state.level)} · {state.gold} réis
                             </p>
                             <p className="text-sm">
-                              Vida {Math.max(0, state.hp)}/{maxHpFor(state.level)} · Mana {state.mana}/{maxManaFor(state.level)} ·
+                              Vida {Math.max(0, state.hp)}/{maxHpFor(state.level, state.heroClass)} · Mana {state.mana}/{maxManaFor(state.level, state.heroClass)} ·
                               Dano ~{damage} · Armadura {2 + Math.floor(state.level / 2)}
                             </p>
                           </div>
@@ -1753,7 +2195,7 @@ export function App() {
                         <h3 className="mt-4 font-bold">Atributos</h3>
                         <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
                           {attributes.map((attr) => (
-                            <div key={attr.label} className="border-2 border-[#14100c] bg-[#f4ead2] px-2.5 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
+                            <div key={attr.label} className="border-2 border-[#14100c] bg-[#4a3319]/95 px-2.5 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
                               <p className="flex items-baseline justify-between font-bold">
                                 <span>{attr.label}</span><span className="text-xl">{attr.value}</span>
                               </p>
@@ -1771,7 +2213,7 @@ export function App() {
                                   <span className="font-bold">{meter.label}</span>
                                   <span className="font-bold">{state[meter.key]}</span>
                                 </div>
-                                <div className="h-4 border-2 border-[#14100c] bg-[#efe0c2]" role="img" aria-label={`Barra de ${meter.label}: ${state[meter.key]} de 15`}>
+                                <div className="h-4 border-2 border-[#14100c] bg-[#3d2a15]/95" role="img" aria-label={`Barra de ${meter.label}: ${state[meter.key]} de 15`}>
                                   <div className="meter-fill h-full" style={{ width: `${Math.round((state[meter.key] / 15) * 100)}%`, backgroundColor: meter.color }} />
                                 </div>
                               </div>
@@ -1780,16 +2222,21 @@ export function App() {
                         </div>
                         <h3 className="mt-4 font-bold">Habilidades</h3>
                         <ul className="mt-1.5 space-y-2">
-                          {[
-                            ["♪ Verso Cortante", "12 de mana · recarga 6s · dano em área ao redor de Quaderna."],
-                            ["✚ Reza de São Sebastião", "16 de mana · recarga 14s · restaura 38% da vida."],
-                            ["➤ Investida do Cavaleiro", "10 de mana · recarga 8s · avança até o inimigo e golpeia forte."],
-                          ].map(([name, desc]) => (
-                            <li key={name} className="border-2 border-[#14100c] bg-[#f4ead2] px-3 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
-                              <span className="font-bold">{name}</span>
-                              <span className="block text-sm text-[#4a3a26]">{desc}</span>
-                            </li>
-                          ))}
+                          {([0, 1, 2] as const).map((index) => {
+                            const def = skillFor(state.heroClass, index);
+                            const initial = myClass?.skill.index === index;
+                            return (
+                              <li key={index} className="border-2 border-[#14100c] bg-[#4a3319]/95 px-3 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
+                                <span className="font-bold">
+                                  {def.glyph} {def.name}
+                                  {initial ? ` · habilidade inicial de ${myClass?.label}` : ""}
+                                </span>
+                                <span className="block text-sm text-[#4a3a26]">
+                                  {def.mana} de mana · recarga {def.cd}s · {def.desc}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     )}
@@ -1803,7 +2250,7 @@ export function App() {
                             ["Cordão", armorName, "sol" as InsigniaKind, state.inventory.includes("Fita encarnada") ? ENCARNADO : AZUL],
                             ["Amuleto", state.inventory.includes("Medalha de São Sebastião") ? "Medalha de São Sebastião" : "Nenhum", "cruz" as InsigniaKind, OCRE],
                           ].map(([slot, name, insignia, tone]) => (
-                            <div key={slot as string} className="border-2 border-[#14100c] bg-[#f4ead2] px-2 py-2 text-center shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
+                            <div key={slot as string} className="border-2 border-[#14100c] bg-[#4a3319]/95 px-2 py-2 text-center shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
                               <ShieldBadge kind={insignia as InsigniaKind} tone={tone as string} className="mx-auto h-12 w-11" />
                               <p className="mt-1 text-[12px] font-bold uppercase tracking-wide text-[#7e1f16]">{slot}</p>
                               <p className="text-sm font-bold leading-tight">{name}</p>
@@ -1816,7 +2263,7 @@ export function App() {
                             const item = state.inventory[i];
                             const badge = item ? (ITEM_INSIGNIAS[item] ?? { insignia: "estrela" as InsigniaKind, tone: AZUL }) : null;
                             return (
-                              <div key={i} className="flex min-h-[86px] flex-col items-center justify-center border-2 border-[#14100c] bg-[#efe0c2] px-1 py-2 text-center">
+                              <div key={i} className="flex min-h-[86px] flex-col items-center justify-center border-2 border-[#14100c] bg-[#3d2a15]/95 px-1 py-2 text-center">
                                 {item && badge ? (
                                   <>
                                     <ShieldBadge kind={badge.insignia} tone={badge.tone} className="h-11 w-10" />
@@ -1829,7 +2276,7 @@ export function App() {
                             );
                           })}
                         </div>
-                        <div className="mt-3 flex items-center gap-3 border-2 border-[#14100c] bg-[#f4ead2] px-3 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
+                        <div className="mt-3 flex items-center gap-3 border-2 border-[#14100c] bg-[#4a3319]/95 px-3 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
                           <span className="flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-[#14100c] bg-[#7e1f16] text-xl font-bold text-[#f4ead2]">⚗</span>
                           <p>
                             <span className="font-bold">Poções de vida: {state.potions}</span>
@@ -1861,14 +2308,16 @@ export function App() {
                           </p>
                           <p className="mt-1 italic text-[#f4ead2]/90">
                             {verdict
-                              ? "O veredito parcial saiu. O sertão continua aberto: lute, explore, examine a cavalgada e descanse em Taperoá."
-                              : `Vá até ${objectiveScene?.locationLabel ?? "o lugar marcado"} e toque no botão da missão ao chegar. O escudo encarnado no minimapa mostra o caminho.`}
+                              ? "O veredito parcial saiu. O sertão continua aberto: lute, explore, examine a cavalgada e descanse em Taperoá. As outras regiões do mapa-múndi ainda vão abrir."
+                              : `Siga o relato de Quaderna: vá até ${objectiveScene?.locationLabel ?? "o lugar marcado"} e toque no botão da missão ao chegar. O escudo encarnado no minimapa mostra o caminho, e a aba Mapa mostra o mapa-múndi da região.`}
                           </p>
                         </div>
                         <p className="mt-3 text-[#4a3a26]">
                           Achados do sertão: {state.collected.length} de 8 · Conversas e exames da cavalgada: {Math.min(state.talked.length, CONVERSATION_TOTAL)} de {CONVERSATION_TOTAL} ·
                           Folhetos concluídos: {state.completed.length} de 85. Este protótipo joga os Folhetos I e II.
-                          A Estranha Cavalgada está na estrada de Estaca-Zero, entre Taperoá e a encruzilhada: examine matinadores, Frei Simão, cavaleiros e jaulas de perto.
+                          {cavalcadeVisible
+                            ? " A Estranha Cavalgada está na estrada de Estaca-Zero, entre Taperoá e a encruzilhada: examine matinadores, Frei Simão, cavaleiros e jaulas de perto."
+                            : " A Estranha Cavalgada ainda não chegou: ela entra na estrada de Estaca-Zero quando a narrativa chegar em “A cavalgada passa”, do Folheto II. Até lá, só a notícia e o rastro dela."}
                         </p>
                         <ol className="mt-3 grid gap-2 sm:grid-cols-2">
                           {FOLHETOS.map((title, index) => {
@@ -1878,7 +2327,7 @@ export function App() {
                             const cycle: InsigniaKind[] = ["sol", "lua", "estrela", "cruz", "onca", "cavalo", "boi", "passaro", "serpente", "pedra", "coroa", "viola"];
                             const tones = [AZUL, ENCARNADO, PRETO, COURO];
                             return (
-                              <li key={number} className="flex items-center gap-2.5 border-2 border-[#14100c] bg-[#f4ead2] px-2.5 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
+                              <li key={number} className="flex items-center gap-2.5 border-2 border-[#14100c] bg-[#4a3319]/95 px-2.5 py-2 shadow-[3px_3px_0_rgba(20,16,12,0.8)]">
                                 <ShieldBadge
                                   kind={cycle[index % cycle.length] ?? "sol"}
                                   tone={done || playable ? (tones[index % tones.length] ?? AZUL) : "#3a2c1c"}
@@ -1899,50 +2348,155 @@ export function App() {
 
                     {panel === "mapa" && (
                       <div>
-                        <div className="relative h-[420px] overflow-hidden border-[3px] border-[#14100c] bg-[#e8d5ae]">
-                          <div className="absolute inset-x-0 top-0 h-[30%] bg-[#c99a52]" />
-                          <div className="absolute inset-x-0 top-[30%] h-[4%] bg-[#a62b1f]/60" />
-                          <div className="absolute inset-x-0 bottom-0 h-[18%] bg-[#d3ab66]" />
-                          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
-                            <path d="M18 84 Q26 74 33 64 Q44 55 54 48 Q64 40 73 32 Q80 23 86 15" fill="none" stroke="#a62b1f" strokeWidth="1.6" strokeDasharray="3 2.4" />
+                        <p className="mb-2 font-bold phone-landscape:hidden">
+                          Mapa-múndi da região do romance — carta armorial em xilogravura, sem escala.
+                          Toque num lugar para saber dele. <span className="text-[#e3b94e]">Taperoá é a região jogável agora</span>;
+                          os demais lugares já estão na carta como destinos futuros, ainda não abertos.
+                        </p>
+                        <div className="parchment-map relative overflow-hidden" role="group" aria-label="Mapa-múndi da região: Taperoá jogável, Pedra do Reino no centro, São José do Belmonte, Carnaúba e Recife como destinos futuros">
+                          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="block h-[380px] w-full phone-landscape:h-[198px]" aria-hidden="true">
+                            {/* Mar a leste, com hachura de xilogravura */}
+                            <path d="M92 0 L100 0 L100 100 L74 100 Q80 78 86 62 Q92 48 90 34 Q89 16 92 0 Z" fill="#7fa3b8" opacity="0.55" />
+                            {Array.from({ length: 16 }).map((_, i) => (
+                              <path key={i} d={`M${86 + (i % 3) * 4} ${6 + i * 6} q3 -1.6 6 0`} fill="none" stroke="#2c4a5e" strokeWidth="0.45" opacity="0.7" />
+                            ))}
+                            {/* Rio Pajeú e rio do norte, em azul lavado */}
+                            <path d="M4 66 Q16 60 24 66 Q34 74 38 86 Q40 94 38 100" fill="none" stroke="#3d6e8f" strokeWidth="1.1" opacity="0.85" />
+                            <path d="M4 34 Q14 38 22 34 Q34 29 44 34" fill="none" stroke="#3d6e8f" strokeWidth="0.9" opacity="0.7" />
+                            {/* Serras entalhadas */}
+                            {([[14, 16], [24, 12], [62, 14], [72, 20], [58, 86], [30, 88]] as const).map(([mx, my], i) => (
+                              <g key={i} stroke="#2a1c0e" strokeWidth="0.55" fill="none" opacity="0.75">
+                                <path d={`M${mx - 7} ${my + 4} L${mx - 2} ${my - 3} L${mx + 1} ${my + 1} L${mx + 4} ${my - 4} L${mx + 8} ${my + 4}`} />
+                                <path d={`M${mx - 4} ${my + 4} L${mx - 1} ${my} M${mx + 3} ${my + 4} L${mx + 5} ${my - 1}`} />
+                              </g>
+                            ))}
+                            {/* Mandacarus */}
+                            {([[10, 46], [66, 34], [16, 80], [76, 86], [44, 16]] as const).map(([cx, cy], i) => (
+                              <path key={i} d={`M${cx} ${cy + 4} V${cy - 3} M${cx} ${cy} H${cx - 2} V${cy - 2} M${cx} ${cy + 1} H${cx + 2} V${cy - 1.5}`} stroke="#2a1c0e" strokeWidth="0.8" fill="none" strokeLinecap="round" />
+                            ))}
+                            {/* Estradas-região pontilhadas */}
+                            {WORLD_ROADS.map((d) => (
+                              <path key={d} d={d} fill="none" stroke="#2a1c0e" strokeWidth="0.85" strokeDasharray="0.1 2.1" strokeLinecap="round" opacity="0.9" />
+                            ))}
+                            {/* Pedra do Reino no centro: torres de pedra e bandeira encarnada */}
+                            <g>
+                              <path d="M44 46 L46.5 30 L48.5 38 L50 26 L51.8 37 L54 29 L56.5 46 Z" fill="#cbb27f" stroke="#2a1c0e" strokeWidth="0.8" />
+                              <path d="M47 44 L48.6 34 M50.4 44 L50.2 31 M53.4 44 L52.6 35" stroke="#2a1c0e" strokeWidth="0.45" opacity="0.7" />
+                              <path d="M50 26 V21.5" stroke="#2a1c0e" strokeWidth="0.8" />
+                              <path d="M50 21.5 Q54 20.4 57.5 21.8 Q54 23 50 24 Z" fill="#a62b1f" stroke="#2a1c0e" strokeWidth="0.5" />
+                            </g>
+                            {/* Rosa dos ventos */}
+                            <g transform="translate(11 13)" stroke="#2a1c0e" fill="#2a1c0e">
+                              <path d="M0 -8 L1.4 -1.4 L8 0 L1.4 1.4 L0 8 L-1.4 1.4 L-8 0 L-1.4 -1.4 Z" fill="none" strokeWidth="0.7" />
+                              <path d="M0 -8 L0.9 0 L0 8 L-0.9 0 Z" />
+                              <path d="M-8 0 L0 0.9 L8 0 L0 -0.9 Z" opacity="0.75" />
+                              <circle r="1.5" fill="#e9d7ae" strokeWidth="0.6" />
+                              <text y="-9.6" textAnchor="middle" fontSize="4.4" fontWeight="bold" stroke="none">N</text>
+                              <text y="13" textAnchor="middle" fontSize="4.4" fontWeight="bold" stroke="none">S</text>
+                              <text x="-10.6" y="1.6" textAnchor="middle" fontSize="4.4" fontWeight="bold" stroke="none">O</text>
+                              <text x="10.6" y="1.6" textAnchor="middle" fontSize="4.4" fontWeight="bold" stroke="none">L</text>
+                            </g>
+                            <text x="95" y="30" textAnchor="middle" fontSize="3.1" fontWeight="bold" fill="#2a1c0e" transform="rotate(90 95 30)">OCEANO ATLÂNTICO</text>
+                            <text x="13" y="73" fontSize="3" fontStyle="italic" fill="#2a1c0e">Rio Pajeú</text>
+                            {/* Naviozinho no mar */}
+                            <g transform="translate(93 66)" stroke="#2a1c0e" fill="none" strokeWidth="0.6">
+                              <path d="M-3.4 2.4 Q0 4 3.6 2.4 L2.6 0.8 H-2.4 Z" fill="#e9d7ae" />
+                              <path d="M0 0.8 V-4.6 M0 -4.6 Q2.8 -3.4 0 -1.8 M0 -3.4 Q-2.4 -2.4 0 -1.2" />
+                            </g>
                           </svg>
-                          <Insignia kind="sol" className="absolute left-3 top-3 h-9 w-9 text-[#c9971c]" />
-                          <Insignia kind="lua" className="absolute right-3 top-3 h-9 w-9 text-[#173f7a]" />
-                          {PLACES.map((place) => {
-                            const isCurrent = place.id === currentLocation;
-                            const wasVisited = state.visited.includes(place.id);
+                          <Rosace className="pointer-events-none absolute left-1 top-1 h-7 w-7 opacity-80" />
+                          <Rosace className="pointer-events-none absolute right-1 top-1 h-7 w-7 opacity-80" />
+                          <Rosace className="pointer-events-none absolute bottom-1 left-1 h-7 w-7 opacity-80" />
+                          <Rosace className="pointer-events-none absolute bottom-1 right-1 h-7 w-7 opacity-80" />
+                          {WORLD_PLACES_MAP.map((place) => {
+                            const selected = place.id === mapSelected;
+                            const major = place.kind === "cidade" || place.kind === "pedra";
                             return (
-                              <div key={place.id} className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${place.x}%`, top: `${place.y}%` }}>
-                                <ShieldBadge kind={place.insignia} tone={isCurrent ? ENCARNADO : wasVisited ? AZUL : MARFIM} className="mx-auto h-11 w-10" />
-                                <span className="banner-clip mt-0.5 inline-block max-w-[112px] bg-[#14100c]/88 py-0.5 pl-2 pr-4 text-[11px] font-bold leading-tight text-[#f4ead2]">
-                                  {place.label}{isCurrent ? " · missão aqui" : ""}
+                              <button
+                                key={place.id}
+                                type="button"
+                                aria-pressed={selected}
+                                aria-label={`${place.label}${place.playable ? " — região jogável agora" : " — destino futuro, ainda não aberto"}`}
+                                onClick={() => setMapSelected(place.id)}
+                                className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
+                                style={{ left: `${place.x}%`, top: `${place.y}%`, minHeight: 0 }}
+                              >
+                                <span className={selected ? "block rounded-full outline outline-[3px] outline-[#a62b1f] outline-offset-2" : "block"}>
+                                  <ShieldBadge
+                                    kind={place.insignia}
+                                    tone={place.playable ? AZUL : place.kind === "pedra" ? ENCARNADO : "#e9d7ae"}
+                                    className={major ? "mx-auto h-9 w-8" : "mx-auto h-7 w-6"}
+                                  />
                                 </span>
-                              </div>
+                                <span className={`map-place-label mt-0.5 block whitespace-nowrap font-bold uppercase leading-tight ${major ? "text-[11px]" : "text-[9px]"}`}>
+                                  {place.label}
+                                </span>
+                                {place.id === "taperoa" && (
+                                  <span className="map-place-label block text-[10px] font-bold uppercase leading-tight text-[#7e1f16]">
+                                    jogável agora
+                                  </span>
+                                )}
+                              </button>
                             );
                           })}
                         </div>
-                        <p className="mt-3 leading-relaxed" style={{ fontSize: state.fontSize, lineHeight: 1.55 }}>
-                          Da Cadeia de Taperoá à Pedra do Reino, o caminho passa por
-                          Taperoá e pela Gazeta onde Quaderna imprime os folhetos, segue
-                          pela estrada para a Vila de Estaca-Zero — onde a Estranha
-                          Cavalgada está parada entre lajedos, macambiras roxas e
-                          amarelas, coroas-de-frade de topes vermelho-sangue e cercas
-                          de pedra faiscando — e chega à Fazenda Onça Malhada, do tio
-                          e padrinho Dom Pedro Sebastião Garcia-Barretto. O escudo
-                          encarnado marca a missão atual; o azul, por onde você já passou.
-                          Fora da estrada, a caatinga tem onça, cangaceiro e jagunço —
-                          e, de noite, visagem perto da Pedra.
+                        <div className="mt-3 border-2 border-[#14100c] bg-[#4a3319]/95 px-3.5 py-3 shadow-[3px_3px_0_rgba(20,16,12,0.8)]" aria-live="polite">
+                          <p className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="text-lg font-bold">{selectedPlace.label}</span>
+                            <span className={`banner-clip py-0.5 pl-2.5 pr-5 text-sm font-bold text-[#f4ead2] ${selectedPlace.playable ? "bg-[#173f7a]" : "bg-[#6b3f22]"}`}>
+                              {selectedPlace.playable ? "Região jogável agora" : "Destino futuro — ainda não aberto"}
+                            </span>
+                          </p>
+                          <p className="mt-1 leading-relaxed" style={{ fontSize: Math.max(15, state.fontSize - 2), lineHeight: 1.5 }}>
+                            {selectedPlace.desc}
+                          </p>
+                        </div>
+                        <p className="mt-2 text-sm font-bold">
+                          Escudo azul: jogável agora · escudo encarnado: a Pedra, centro do relato · escudo de pergaminho:
+                          vilarejos, sítios, fazendas, capelas, furnas e cidades ainda por abrir, ligados pelas estradas-região pontilhadas.
+                        </p>
+                        <h3 className="mt-4 font-bold">Dentro da região de Taperoá (jogável)</h3>
+                        <ul className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {PLACES.filter((place) => cavalcadeVisible || place.id !== "cavalgada").map((place) => (
+                            <li key={place.id} className="flex items-center gap-2 border-2 border-[#14100c] bg-[#4a3319]/95 px-2.5 py-1.5">
+                              <ShieldBadge
+                                kind={place.insignia}
+                                tone={place.id === currentLocation ? ENCARNADO : state.visited.includes(place.id) ? AZUL : COURO}
+                                className="h-9 w-8 shrink-0"
+                              />
+                              <span className="font-bold leading-tight">
+                                {place.label}
+                                {place.id === currentLocation ? " · missão aqui" : state.visited.includes(place.id) ? " · já visitado" : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-3 leading-relaxed" style={{ fontSize: Math.max(15, state.fontSize - 2), lineHeight: 1.55 }}>
+                          Da Cadeia de Taperoá — onde Quaderna conta o relato — à Pedra do Reino, o caminho
+                          passa pela Gazeta onde ele imprime os folhetos e segue pela estrada para a Vila de
+                          Estaca-Zero{cavalcadeVisible
+                            ? ", onde a Estranha Cavalgada está parada entre lajedos e cercas de pedra"
+                            : ", por onde a Estranha Cavalgada ainda vai passar quando o relato chegar na vez dela"},
+                          até a Fazenda Onça Malhada. Fora da estrada, a caatinga tem onça, cangaceiro e
+                          jagunço — e, de noite, visagem perto da Pedra.
                         </p>
                       </div>
                     )}
 
                     {panel === "diario" && (
                       <div>
-                        <h3 className="font-bold">A Estranha Cavalgada — quem aparece</h3>
+                        <h3 className="font-bold">Sua postura diante de Quaderna</h3>
+                        <p className="mt-1 leading-relaxed" style={{ fontSize: Math.max(15, state.fontSize - 2), lineHeight: 1.55 }}>
+                          {state.quadernaStance
+                            ? `${STANCE_LABELS[state.quadernaStance]}. Fale com ele de novo na porta da Cadeia de Taperoá para mudar de postura — a reputação só mexeu na primeira escolha.`
+                            : "Você ainda não falou com Quaderna na porta da Cadeia de Taperoá. Ele conta o relato e prega o Quinto Império; você decide acreditar, investigar, ajudar ou desmascarar."}
+                        </p>
+                        <h3 className="mt-4 font-bold">A Estranha Cavalgada — quem aparece</h3>
                         <p className="mt-1 leading-relaxed" style={{ fontSize: Math.max(15, state.fontSize - 2), lineHeight: 1.55 }}>
                           Véspera de Pentecostes, 1º de junho de 1935, perto do meio-dia,
-                          na estrada de Taperoá para a Vila de Estaca-Zero. Examine a
-                          tropa de perto no mapa; fale com as pessoas em Taperoá, na
+                          na estrada de Taperoá para a Vila de Estaca-Zero. {cavalcadeVisible
+                            ? "Examine a tropa de perto no mapa;"
+                            : "A tropa só entra na estrada quando a narrativa chegar em “A cavalgada passa”, do Folheto II; até lá, esta é a referência de quem vem nela."} Fale com as pessoas em Taperoá, na
                           Gazeta, na Cadeia e na Onça Malhada.
                         </p>
                         <ul className="mt-2 space-y-2">
@@ -2001,11 +2555,14 @@ export function App() {
                           <ul className="mt-1.5 space-y-1 leading-snug">
                             <li><strong>Horizontal:</strong> o jogo abre deitado na horizontal; com o celular em pé, vire o aparelho deitado e o sertão fica largo, com os botões ao alcance dos polegares.</li>
                             <li><strong>Andar:</strong> joystick de madeira, toque ou segure no chão, WASD ou setas. Junto do joystick ficam a <strong>poção</strong> ⚗ (tecla Q) e a <strong>cura</strong> ✚ da Reza de São Sebastião (tecla 2).</li>
-                            <li><strong>Atacar:</strong> botão ⚔, ou toque e segure no inimigo para perseguir e bater sem parar. Espaço ou J também. Junto do ataque ficam as <strong>habilidades de ataque e buff</strong>: Verso Cortante ♪ (tecla 1) e Investida do Cavaleiro ➤ (tecla 3).</li>
+                            <li><strong>Atacar:</strong> botão ⚔, ou toque e segure no inimigo para perseguir e bater sem parar. Espaço ou J também. Junto do ataque ficam as <strong>habilidades de ataque</strong> (teclas 1 e 3) — uma delas é a <strong>habilidade inicial da sua classe</strong>, com nome e custo próprios.</li>
                             <li><strong>Loot:</strong> inimigos derrubam réis, poções e itens com nome e cor de raridade. Toque no item ou passe por cima para pegar.</li>
                             <li><strong>Interagir:</strong> placa de madeira da missão, sobre o grupo do ataque, ou tecla E.</li>
-                            <li><strong>Taperoá segura:</strong> descanse por 10 réis para curar tudo e compre poções por 15 réis. Na Gazeta, fale com Taparica; na Cadeia, com Samuel, Pedro Gouveia e Clemente.</li>
-                            <li><strong>Cavalgada:</strong> na estrada de Estaca-Zero, examine o primeiro e o segundo matinador, Frei Simão, os cavaleiros e as jaulas da onça-pintada, da onça-parda, dos pavões e da onça-negra. Na varanda da Onça Malhada está a onça mansa.</li>
+                            <li><strong>Taperoá segura:</strong> descanse por 10 réis para curar tudo e compre poções por 15 réis. Na porta da Cadeia fica <strong>Quaderna</strong>, contando o relato; na Gazeta, fale com Taparica; na Cadeia, também com Samuel, Pedro Gouveia e Clemente.</li>
+                            <li><strong>Mapa-múndi:</strong> na aba Mapa, a carta da região em xilogravura — Taperoá jogável agora; Pedra do Reino, São José do Belmonte, Carnaúba e Recife como destinos futuros.</li>
+                            <li><strong>Cavalgada:</strong> {cavalcadeVisible
+                              ? "na estrada de Estaca-Zero, examine o primeiro e o segundo matinador, Frei Simão, os cavaleiros e as jaulas da onça-pintada, da onça-parda, dos pavões e da onça-negra."
+                              : "ela ainda não chegou. A tropa entra na estrada de Estaca-Zero quando a narrativa chegar em “A cavalgada passa”, do Folheto II; aí dá para examinar matinadores, Frei Simão, cavaleiros e jaulas."} Na varanda da Onça Malhada está a onça mansa.</li>
                             <li><strong>Furna escura:</strong> ao norte da Onça Malhada, o escuro fecha em volta e só um raio de luz acompanha você. As visagens moram lá.</li>
                           </ul>
                         </div>
@@ -2050,12 +2607,12 @@ export function App() {
                         <div className="border-t-2 border-dashed border-[#c07a1e] pt-4">
                           <h3 className="font-bold">Partida</h3>
                           {!confirmRestart ? (
-                            <button type="button" onClick={() => setConfirmRestart(true)} className="banner-clip mt-2 w-full bg-[#efe0c2] px-3 py-2.5 font-bold text-[#1c150e]">
+                            <button type="button" onClick={() => setConfirmRestart(true)} className="banner-clip mt-2 w-full bg-[#3d2a15]/95 px-3 py-2.5 font-bold text-[#1c150e]">
                               Recomeçar do início
                             </button>
                           ) : (
                             <div className="mt-2 space-y-2">
-                              <p className="font-bold">Apagar o progresso e recomeçar?</p>
+                              <p className="font-bold">Apagar só o seu progresso e recomeçar? O do outro jogador e o antigo compartilhado guardado ficam intactos.</p>
                               <div className="grid grid-cols-2 gap-2">
                                 <button type="button" onClick={() => reset.mutate(state.fontSize)} disabled={reset.isPending} className="banner-clip bg-[#a62b1f] px-3 py-2.5 font-bold text-[#f4ead2]">Sim, recomeçar</button>
                                 <button type="button" onClick={() => setConfirmRestart(false)} className="banner-clip bg-[#173f7a] px-3 py-2.5 font-bold text-[#f4ead2]">Cancelar</button>
@@ -2092,12 +2649,12 @@ export function App() {
         </OneScreen.Fill>
 
         <nav aria-label="Painéis do jogo" className="grid grid-cols-6 gap-1.5 px-2 pb-2 pt-2 phone-landscape:pb-1 phone-landscape:pt-1">
-          {panelButton("personagem", "Herói", "coroa", AZUL)}
-          {panelButton("mochila", "Mochila", "viola", ENCARNADO)}
-          {panelButton("missoes", "Missões", "estrela", COURO)}
-          {panelButton("mapa", "Mapa", "pedra", ENCARNADO)}
-          {panelButton("diario", "Diário", "lua", AZUL)}
-          {panelButton("ajustes", "Ajustes", "sol", AZUL)}
+          {panelButton("personagem", "Herói", "coroa", "#a65a30")}
+          {panelButton("mochila", "Mochila", "viola", "#9a4a26")}
+          {panelButton("missoes", "Missões", "estrela", "#b06a33")}
+          {panelButton("mapa", "Mapa", "pedra", "#8f4a24")}
+          {panelButton("diario", "Diário", "lua", "#a05228")}
+          {panelButton("ajustes", "Ajustes", "sol", "#97552e")}
         </nav>
         <div className="phone-landscape:hidden">
           <p className="hidden px-2 pb-2 text-center text-sm text-[#f4ead2]/75 sm:block">
