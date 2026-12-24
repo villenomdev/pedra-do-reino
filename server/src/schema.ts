@@ -1,10 +1,15 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-// Single-player game progress: one row (id = 1) holding the current scene,
-// the four meters, inventory, visited places, completed folhetos and the
-// reader's preferred font size, so the game resumes where it stopped.
+// Progresso separado por pessoa: uma linha por jogador (owner_key é a
+// identidade verificada de quem joga), mais a linha antiga
+// 'legado-compartilhado', guardada como opção de continuar sem ser
+// apagada nem sobrescrita — ao continuar dela, o jogo copia o estado
+// para o slot da pessoa. Cada linha guarda cena, medidores, inventário,
+// lugares visitados, folhetos concluídos, personagem criado e fonte.
 export const progress = sqliteTable("progress", {
   id: integer("id").primaryKey(),
+  ownerKey: text("owner_key").notNull().default("legado-compartilhado"),
+  playerName: text("player_name").notNull().default(""),
   sceneId: text("scene_id").notNull(),
   fama: integer("fama").notNull(),
   loucura: integer("loucura").notNull(),
@@ -39,7 +44,19 @@ export const progress = sqliteTable("progress", {
   defeated: text("defeated").notNull().default("[]"),
   // Células do mapa já exploradas (minimapa com névoa, estilo Diablo).
   explored: text("explored").notNull().default("[]"),
+  // Personagem criado pelo jogador (nova direção: Quaderna vira NPC).
+  // Progresso antigo sem personagem fica com os campos vazios e pode
+  // continuar; a criação vale para jogo novo ou para dar identidade ao
+  // progresso existente sem apagar nada.
+  heroName: text("hero_name").notNull().default(""),
+  heroClass: text("hero_class").notNull().default(""),
+  heroAppearance: text("hero_appearance").notNull().default(""),
+  heroOrigin: text("hero_origin").notNull().default(""),
+  heroCreated: integer("hero_created").notNull().default(0),
+  // Postura diante do relato de Quaderna: acreditar, investigar, ajudar
+  // ou desmascarar (vazio até a primeira conversa na Cadeia).
+  quadernaStance: text("quaderna_stance").notNull().default(""),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-});
+}, (table) => [uniqueIndex("progress_owner_key_unique").on(table.ownerKey)]);
